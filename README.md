@@ -1,2 +1,2 @@
 # bubbletea.fans
-wir 🩷 bubble 🍆😜
+wir 🩷 bubble 
