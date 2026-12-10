@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const theme = require('./theme.js');
+const { esc } = theme;
 
 const PORT = Number(process.env.PORT || 3000);
 const BASE = process.env.BASE_DOMAIN || 'bubbletea.fans';
@@ -43,7 +45,6 @@ CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
 /* ---------- Helfer ---------- */
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pwOk = (pw, role) => pw.length >= (role === 'admin' ? 12 : 8) && pw.length <= 200;
 
 function hashPw(pw) {
@@ -161,49 +162,30 @@ async function checkLogin(req, scope) {
 }
 
 /* ---------- Seiten-Vorlagen ---------- */
-const CSS = `
-:root{--bg:#fafaf8;--ink:#111;--muted:#7a7a75;--line:#e6e6e1;--card:#fff}
-@media(prefers-color-scheme:dark){:root{--bg:#0e0e0d;--ink:#f2f2ee;--muted:#8a8a84;--line:#242422;--card:#141413}}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:Inter,"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;padding:32px 20px;-webkit-font-smoothing:antialiased}
-.wrap{max-width:520px;margin:8vh auto}
-.wrap.wide{max-width:1040px;margin:3vh auto}
-h1{font-weight:500;letter-spacing:-.03em;font-size:1.8rem;margin-bottom:10px}
-h2{font-weight:500;font-size:1.1rem;margin:34px 0 12px}
-p{color:var(--muted);margin-bottom:16px;line-height:1.55}
-a{color:var(--ink)}
-label{display:block;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:16px 0 8px}
-input,select{width:100%;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 16px;outline:none}
-input:focus,select:focus{border-color:var(--ink)}
-input[type=checkbox]{width:auto;padding:0}
-button{font:inherit;font-size:.9rem;padding:12px 22px;border-radius:999px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;margin-top:20px}
-button.ghost{background:var(--card);color:var(--ink);border-color:var(--line);margin-top:0;padding:8px 14px}
-button.ghost:hover{border-color:var(--ink)}
-.err,.ok{background:var(--card);border-radius:14px;padding:12px 16px;margin-bottom:16px;border:1px solid}
-.err{border-color:#c0392b;color:#c0392b}
-.ok{border-color:#2e8b57;color:#2e8b57}
-.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0 14px;align-items:end}
-.tbl{overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:.9rem}
-th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:top;white-space:nowrap}
-th{color:var(--muted);font-weight:500;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase}
-.acts form{display:inline-flex;gap:6px;align-items:center;margin:0 10px 6px 0}
-.acts input[type=password]{width:170px;padding:8px 14px;border-radius:999px}
-.chk{display:inline-flex;align-items:center;gap:6px;margin:0;text-transform:none;letter-spacing:0;font-size:.85rem}
-code{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:2px 8px;word-break:break-all}
-`;
-function page(title, body, noindex) {
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${noindex ? '<meta name="robots" content="noindex,nofollow">' : ''}<title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
-}
-function loginPage(title, intro, error, noindex) {
-  return page(title, `<div class="wrap"><h1>${esc(title)}</h1><p>${intro}</p>${error ? `<div class="err">${esc(error)}</div>` : ''}
-<form method="post" action="/login"><label for="n">Name</label><input id="n" name="name" autocomplete="username" autocapitalize="none" required>
+const page = (req, title, body, noindex) => theme.sitePage({ title, body, noindex, cookie: req.headers.cookie });
+const message = (req, title, text, noindex) => page(req, title, `<div class="box center"><h1>${esc(title)}</h1>${text ? `<p>${text}</p>` : ''}<div class="row"><a class="btn" href="/?hub=1">Zur Startseite</a></div></div>`, noindex);
+// Design-Umschalter auf der Login-Seite: speichert in denselben Einstellungen wie die Startseite
+const THEME_SWITCH = `<div class="seg" id="th"><button type="button" data-v="light">Hell</button><button type="button" data-v="dark">Dunkel</button><button type="button" data-v="auto">Auto</button></div>
+<script>(function(){var K="hhh_set",r=document.documentElement,S={},bs=[].slice.call(document.querySelectorAll("#th button"));
+try{S=JSON.parse(localStorage.getItem(K)||"{}")}catch(e){}
+function apply(v){if(v==="light"||v==="dark")r.setAttribute("data-theme",v);else r.removeAttribute("data-theme");bs.forEach(function(b){b.className=b.dataset.v===v?"on":""})}
+function cookie(v){var c={};try{var m=/(?:^|; )hhh_cfg=([^;]*)/.exec(document.cookie);if(m)c=JSON.parse(decodeURIComponent(m[1]))}catch(e){}c.theme=v;document.cookie="hhh_cfg="+encodeURIComponent(JSON.stringify(c))+"; Path=/; Max-Age=31536000; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"")}
+bs.forEach(function(b){b.onclick=function(){S.theme=b.dataset.v;try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}cookie(S.theme);apply(S.theme)}});
+var cur=S.theme||r.getAttribute("data-theme")||"auto";apply(cur);
+if(S.accent&&/^#[0-9a-f]{6}$/i.test(S.accent)){r.style.setProperty("--accent",S.accent);r.style.setProperty("--accent-ink","#111")}
+})();</script>`;
+function loginPage(req, title, intro, error, admin) {
+  return theme.sitePage({
+    title, noindex: admin, cookie: req.headers.cookie, headerRight: admin ? '' : THEME_SWITCH,
+    body: `<div class="box">${admin ? '' : content.bannerHtml(false)}<h1>${esc(title)}</h1><p>${intro}</p>${error ? `<div class="err">${esc(error)}</div>` : ''}
+<form class="panel" method="post" action="/login"><label for="n">Name</label><input id="n" name="name" autocomplete="username" autocapitalize="none" required autofocus>
 <label for="p">Passwort</label><input id="p" name="password" type="password" autocomplete="current-password" required>
-<button type="submit">Anmelden</button></form><p style="margin-top:28px"><a href="/">← Zurück</a></p></div>`, noindex);
+<button type="submit">Anmelden</button></form><p class="back"><a href="/?hub=1">← Zurück</a></p></div>`
+  });
 }
-const notFound = () => page('Nicht gefunden', '<div class="wrap"><h1>Nicht gefunden</h1><p><a href="/">← Zur Startseite</a></p></div>');
-const legalPage = t => page(t, `<div class="wrap"><h1>${esc(t)}</h1><p>Dieser Text wird noch erstellt und muss vor dem öffentlichen Start vorhanden sein.</p><p><a href="/">← Zurück</a></p></div>`);
+const notFound = req => message(req, 'Nicht gefunden', 'Diese Seite gibt es hier nicht.');
+const legalPage = (req, t) => message(req, t, 'Dieser Text wird noch erstellt und muss vor dem öffentlichen Start vorhanden sein.');
+const LOGIN_TEXT = 'Mit einem Zugang kannst du das ganze Internet über bubbletea.fans öffnen. Ohne Zugang sind nur ausgewählte Seiten verfügbar.';
 
 /* ---------- Haupt-Seite (bubbletea.fans) ---------- */
 async function siteApp(req, res, url) {
@@ -211,14 +193,14 @@ async function siteApp(req, res, url) {
   const sess = getSession(req, 'site');
 
   if (req.method === 'POST') {
-    if (!sameOrigin(req)) return send(res, 403, page('Abgelehnt', '<div class="wrap"><h1>Abgelehnt</h1></div>'));
+    if (!sameOrigin(req)) return send(res, 403, message(req, 'Abgelehnt'));
     if (p === '/login') {
       const r = await checkLogin(req, 'site');
-      if (r.error) return send(res, 401, loginPage('Anmelden', 'Melde dich mit deinem Zugang an.', r.error));
+      if (r.error) return send(res, 401, loginPage(req, 'Anmelden', 'Melde dich mit deinem Zugang an.', r.error));
       return startSession(req, res, 'site', r.userId);
     }
     if (p === '/logout') return endSession(req, res, 'site');
-    return send(res, 404, notFound());
+    return send(res, 404, notFound(req));
   }
 
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method Not Allowed', 'text/plain');
@@ -226,7 +208,7 @@ async function siteApp(req, res, url) {
   if (p === '/') {
     let html;
     try { html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); }
-    catch { return send(res, 500, page('Fehler', '<div class="wrap"><h1>index.html fehlt</h1></div>')); }
+    catch { return send(res, 500, message(req, 'Fehler', 'index.html fehlt')); }
     res.setHeader('Cache-Control', 'no-store');
     return send(res, 200, proxy.decorateIndex(html, req));
   }
@@ -235,65 +217,17 @@ async function siteApp(req, res, url) {
     return send(res, 200, JSON.stringify(sess ? { loggedIn: true, name: sess.name } : { loggedIn: false }), 'application/json');
   }
   if (p === '/login') {
-    if (sess) return send(res, 200, page('Angemeldet', `<div class="wrap"><h1>Angemeldet</h1><p>Du bist als <b>${esc(sess.name)}</b> angemeldet und hast vollen Zugriff.</p>
-<form method="post" action="/logout"><button type="submit">Abmelden</button></form><p style="margin-top:28px"><a href="/">← Zurück</a></p></div>`));
-    return send(res, 200, loginPage('Anmelden', 'Mit einem Zugang kannst du das ganze Internet über bubbletea.fans öffnen. Ohne Zugang sind nur ausgewählte Seiten verfügbar.'));
+    if (sess) return send(res, 200, page(req, 'Angemeldet', `<div class="box center">${content.bannerHtml(true)}<h1>Angemeldet</h1><p>Du bist als <b>${esc(sess.name)}</b> angemeldet und hast vollen Zugriff.</p>
+<div class="row"><a class="btn" href="/?hub=1">Zur Startseite</a><form method="post" action="/logout"><button class="ghost" type="submit">Abmelden</button></form></div></div>`));
+    return send(res, 200, loginPage(req, 'Anmelden', LOGIN_TEXT));
   }
-  if (p === '/go') {
-    const q = (url.searchParams.get('q') || '').slice(0, 500);
-    const who = sess ? `Du bist als <b>${esc(sess.name)}</b> angemeldet (voller Zugriff).` : 'Du bist als Gast unterwegs (nur ausgewählte Seiten).';
-    return send(res, 200, page('Proxy', `<div class="wrap"><h1>Proxy folgt</h1><p>${who}</p><p>Eingabe: <code>${esc(q)}</code></p><p>Der Proxy-Kern kommt im nächsten Schritt.</p><p><a href="/">← Zurück</a></p></div>`));
-  }
-  if (p === '/impressum') return send(res, 200, legalPage('Impressum'));
-  if (p === '/agb') return send(res, 200, legalPage('AGB'));
-  if (p === '/datenschutz') return send(res, 200, legalPage('Datenschutz'));
-  return send(res, 404, notFound());
+  if (p === '/impressum') return send(res, 200, legalPage(req, 'Impressum'));
+  if (p === '/agb') return send(res, 200, legalPage(req, 'AGB'));
+  if (p === '/datenschutz') return send(res, 200, legalPage(req, 'Datenschutz'));
+  return send(res, 404, notFound(req));
 }
 
 /* ---------- Admin-Panel (admin.bubbletea.fans) ---------- */
-const MSG = {
-  created: ['ok', 'Zugang angelegt.'],
-  exists: ['err', 'Dieser Name ist schon vergeben.'],
-  badname: ['err', 'Name: 3–32 Zeichen (Buchstaben, Zahlen, _ . -).'],
-  badpw: ['err', 'Passwort zu kurz (Nutzer mind. 8, Admins mind. 12 Zeichen).'],
-  toggled: ['ok', 'Status geändert.'],
-  deleted: ['ok', 'Zugang gelöscht.'],
-  pwset: ['ok', 'Passwort geändert, alte Sitzungen beendet.'],
-  self: ['err', 'Das geht bei deinem eigenen Konto nicht.'],
-  confirm: ['err', 'Zum Löschen bitte das Häkchen setzen.'],
-  bad: ['err', 'Ungültige Anfrage.']
-};
-function dashboard(sess, code) {
-  const m = MSG[code];
-  const users = db.prepare('SELECT id,name,role,active,created_at,expires_at FROM users ORDER BY id').all();
-  const now = Date.now();
-  const day = ms => new Date(ms).toISOString().slice(0, 10);
-  const rows = users.map(u => {
-    const self = u.id === sess.userId;
-    const status = !u.active ? 'gesperrt' : (u.expires_at && u.expires_at < now ? 'abgelaufen' : 'aktiv');
-    const idf = `<input type="hidden" name="id" value="${u.id}">`;
-    let acts = `<form method="post" action="/users/password">${idf}<input name="password" type="password" placeholder="neues Passwort" autocomplete="new-password" required><button class="ghost" type="submit">Passwort setzen</button></form>`;
-    if (!self) {
-      acts += `<form method="post" action="/users/toggle">${idf}<button class="ghost" type="submit">${u.active ? 'Sperren' : 'Entsperren'}</button></form>`;
-      acts += `<form method="post" action="/users/delete">${idf}<label class="chk"><input type="checkbox" name="confirm" value="yes"> sicher</label><button class="ghost" type="submit">Löschen</button></form>`;
-    }
-    return `<tr><td>${esc(u.name)}${self ? ' (du)' : ''}</td><td>${esc(u.role)}</td><td>${status}</td><td>${day(u.created_at)}</td><td>${u.expires_at ? day(u.expires_at) : '–'}</td><td class="acts">${acts}</td></tr>`;
-  }).join('');
-  return page('Admin', `<div class="wrap wide">
-<div class="top"><h1>🧋 Admin</h1><form method="post" action="/logout"><button class="ghost" type="submit">Abmelden (${esc(sess.name)})</button></form></div>
-${m ? `<div class="${m[0]}">${esc(m[1])}</div>` : ''}
-${proxy.notice(code)}<h2>Neuer Zugang</h2>
-<form method="post" action="/users/create"><div class="grid">
-<div><label for="cn">Name</label><input id="cn" name="name" autocapitalize="none" required></div>
-<div><label for="cp">Passwort</label><input id="cp" name="password" type="password" autocomplete="new-password" required></div>
-<div><label for="cr">Rolle</label><select id="cr" name="role"><option value="user">Nutzer</option><option value="admin">Admin</option></select></div>
-<div><label for="cd">Gültig (Tage, leer = unbegrenzt)</label><input id="cd" name="days" type="number" min="1" max="3650"></div>
-</div><button type="submit">Zugang anlegen</button></form>
-<h2>Zugänge (${users.length})</h2>
-<div class="tbl"><table><tr><th>Name</th><th>Rolle</th><th>Status</th><th>Erstellt</th><th>Läuft ab</th><th>Aktionen</th></tr>${rows}</table></div>
-${proxy.adminHtml()}
-</div>`, true);
-}
 async function adminApp(req, res, url) {
   res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
   res.setHeader('X-Frame-Options', 'DENY');
@@ -304,68 +238,76 @@ async function adminApp(req, res, url) {
   const LOGIN_INTRO = 'Nur für Administratoren.';
 
   if (req.method === 'POST') {
-    if (!sameOrigin(req)) return send(res, 403, page('Abgelehnt', '<div class="wrap"><h1>Abgelehnt</h1></div>', true));
+    if (!sameOrigin(req)) return send(res, 403, message(req, 'Abgelehnt', '', true));
     if (p === '/login') {
       const r = await checkLogin(req, 'admin');
-      if (r.error) return send(res, 401, loginPage('Admin-Login', LOGIN_INTRO, r.error, true));
+      if (r.error) return send(res, 401, loginPage(req, 'Admin-Login', LOGIN_INTRO, r.error, true));
       return startSession(req, res, 'admin', r.userId);
     }
     if (!sess) return redirect(res, '/');
     if (p === '/logout') return endSession(req, res, 'admin');
 
     const f = await readForm(req);
-    const pc = proxy.adminPost(p, f);
-    if (pc) return redirect(res, '/?m=' + pc);
+    const done = code => redirect(res, admin.back(p, code));
+    const code = proxy.adminPost(p, f) || content.adminPost(p, f);
+    if (code) return done(code);
     if (p === '/users/create') {
       const name = (f.get('name') || '').trim();
       const pw = f.get('password') || '';
       const role = f.get('role') === 'admin' ? 'admin' : 'user';
       const days = parseInt(f.get('days') || '', 10);
-      if (!NAME_RE.test(name)) return redirect(res, '/?m=badname');
-      if (!pwOk(pw, role)) return redirect(res, '/?m=badpw');
+      if (!NAME_RE.test(name)) return done('badname');
+      if (!pwOk(pw, role)) return done('badpw');
       const exp = Number.isFinite(days) && days > 0 && days <= 3650 ? Date.now() + days * DAY : null;
       try {
         db.prepare('INSERT INTO users (name,pass_hash,role,active,created_at,expires_at) VALUES (?,?,?,1,?,?)')
           .run(name, hashPw(pw), role, Date.now(), exp);
       } catch (e) {
-        if (/UNIQUE/i.test(String(e.message))) return redirect(res, '/?m=exists');
+        if (/UNIQUE/i.test(String(e.message))) return done('exists');
         throw e;
       }
-      return redirect(res, '/?m=created');
+      return done('created');
     }
     if (p === '/users/toggle' || p === '/users/delete' || p === '/users/password') {
       const id = parseInt(f.get('id') || '', 10);
       const u = Number.isFinite(id) ? db.prepare('SELECT id,role,active FROM users WHERE id = ?').get(id) : null;
-      if (!u) return redirect(res, '/?m=bad');
+      if (!u) return done('bad');
       const self = u.id === sess.userId;
       if (p === '/users/toggle') {
-        if (self) return redirect(res, '/?m=self');
+        if (self) return done('self');
         db.prepare('UPDATE users SET active = ? WHERE id = ?').run(u.active ? 0 : 1, u.id);
         if (u.active) killSessions(u.id);
-        return redirect(res, '/?m=toggled');
+        return done('toggled');
       }
       if (p === '/users/delete') {
-        if (self) return redirect(res, '/?m=self');
-        if (f.get('confirm') !== 'yes') return redirect(res, '/?m=confirm');
+        if (self) return done('self');
+        if (f.get('confirm') !== 'yes') return done('confirm');
         killSessions(u.id);
         db.prepare('DELETE FROM users WHERE id = ?').run(u.id);
-        return redirect(res, '/?m=deleted');
+        return done('deleted');
       }
       const pw = f.get('password') || '';
-      if (!pwOk(pw, u.role)) return redirect(res, '/?m=badpw');
+      if (!pwOk(pw, u.role)) return done('badpw');
       db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(hashPw(pw), u.id);
       killSessions(u.id, self ? sess.tokenHash : null);
-      return redirect(res, '/?m=pwset');
+      return done('pwset');
     }
-    return send(res, 404, notFound());
+    return send(res, 404, notFound(req));
   }
 
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method Not Allowed', 'text/plain');
-  if (p === '/') {
-    if (!sess) return send(res, 200, loginPage('Admin-Login', LOGIN_INTRO, '', true));
-    return send(res, 200, dashboard(sess, url.searchParams.get('m')));
+  if (p === '/theme') {
+    const v = ['light', 'dark'].includes(url.searchParams.get('v')) ? url.searchParams.get('v') : 'auto';
+    const to = url.searchParams.get('back') || '/';
+    const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+    res.writeHead(303, { Location: admin.isPage(to) ? to : '/', 'Set-Cookie': `hhh_cfg=${encodeURIComponent(JSON.stringify({ theme: v }))}; Path=/; Max-Age=31536000; SameSite=Lax${secure}` });
+    return res.end();
   }
-  return send(res, 404, notFound());
+  if (admin.isPage(p)) {
+    if (!sess) return p === '/' ? send(res, 200, loginPage(req, 'Admin-Login', LOGIN_INTRO, '', true)) : redirect(res, '/');
+    return send(res, 200, admin.render(req, sess, url));
+  }
+  return send(res, 404, notFound(req));
 }
 
 /* ---------- Kommandozeile: node server.js adduser <name> <passwort> [user|admin] ---------- */
@@ -387,7 +329,9 @@ if (process.argv[2] === 'adduser') {
 }
 
 /* ---------- Proxy ---------- */
-const proxy = require('./proxy.js')({ db, getSession, esc, page, send, redirect });
+const content = require('./content.js')(db);
+const proxy = require('./proxy.js')({ db, getSession, send, redirect, content });
+const admin = require('./admin.js')({ db, content, rules: proxy.rules });
 
 /* ---------- Server ---------- */
 const server = http.createServer(async (req, res) => {
@@ -401,7 +345,7 @@ const server = http.createServer(async (req, res) => {
     return await siteApp(req, res, url);
   } catch (e) {
     console.error(e);
-    if (!res.headersSent) send(res, 500, page('Fehler', '<div class="wrap"><h1>Fehler</h1><p>Etwas ist schiefgelaufen.</p></div>', true));
+    if (!res.headersSent) send(res, 500, message(req, 'Fehler', 'Etwas ist schiefgelaufen.', true));
     else res.end();
   }
 });
