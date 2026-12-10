@@ -4,9 +4,6 @@
 // Wird der Code geändert (neue Cookies, neue Daten, neuer Dienstleister), müssen die Texte angepasst werden.
 
 const OP = {
-  name: 'Adam Lechner',
-  street: 'Auenstraße 79',
-  city: '85354 Freising',
   country: 'Deutschland',
   mail: 'hello@bubbletea.fans',
   host: 'one.com',
@@ -14,12 +11,10 @@ const OP = {
 };
 
 const mail = `<a href="mailto:${OP.mail}">${OP.mail}</a>`;
-const address = `${OP.name}<br>${OP.street}<br>${OP.city}<br>${OP.country}`;
 const wrap = (title, inner) => `<div class="legal"><h1>${title}</h1><p class="stand">Stand: ${OP.stand}</p>${inner}<p class="back"><a href="/?hub=1">← Zurück</a></p></div>`;
 
 const impressum = () => wrap('Impressum', `
 <h2>Angaben gemäß § 5 DDG</h2>
-<p>${address}</p>
 <h2>Kontakt</h2>
 <p>E-Mail: ${mail}</p>
 <p>Wir antworten in der Regel innerhalb weniger Tage.</p>
@@ -29,7 +24,7 @@ const agb = () => wrap('Allgemeine Geschäftsbedingungen', `
 <p>Diese Bedingungen regeln die Nutzung von bubbletea.fans. Mit der Nutzung des Dienstes stimmst du ihnen zu.</p>
 
 <h2>1. Anbieter</h2>
-<p>Anbieter ist ${OP.name}, ${OP.street}, ${OP.city} (siehe <a href="/impressum">Impressum</a>).</p>
+<p>Anbieter ist one.com</p>
 
 <h2>2. Was der Dienst ist</h2>
 <p>bubbletea.fans ist ein Webproxy: Der Server des Anbieters ruft Webseiten für dich ab und gibt sie an deinen Browser weiter. Der Dienst ist kostenlos.</p>
