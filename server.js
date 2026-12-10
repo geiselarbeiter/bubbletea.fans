@@ -184,7 +184,8 @@ function loginPage(req, title, intro, error, admin) {
   });
 }
 const notFound = req => message(req, 'Nicht gefunden', 'Diese Seite gibt es hier nicht.');
-const legalPage = (req, t) => message(req, t, 'Dieser Text wird noch erstellt und muss vor dem öffentlichen Start vorhanden sein.');
+const LEGAL = require('./legal.js');
+const legalPage = (req, t) => page(req, t, LEGAL[t]());
 const LOGIN_TEXT = '';
 // Formular "Seite vorschlagen"
 function wishPage(req, value, state) {
