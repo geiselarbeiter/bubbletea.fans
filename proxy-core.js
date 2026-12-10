@@ -822,6 +822,7 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
   var URL_ATTRS = { src: 1, href: 1, poster: 1, action: 1, formaction: 1, "data-src": 1, "data-original": 1, "data-lazy-src": 1 };
   Element.prototype.setAttribute = function (n, v) {
     var l = String(n).toLowerCase();
+    if (l === "integrity" || l === "nonce") return;
     if (URL_ATTRS[l]) v = px(v);
     else if (l === "srcset" || l === "data-srcset") v = pxSrcset(v);
     return osa.call(this, n, v);
@@ -839,6 +840,16 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
       configurable: true,
       enumerable: d.enumerable,
     });
+  });
+  // SRI abschalten: der Proxy verändert Skripte, daher passt der Hash nie (z. B. Temu "integrity not match")
+  [HTMLScriptElement, HTMLLinkElement].forEach(function (C) {
+    try {
+      Object.defineProperty(C.prototype, "integrity", {
+        get: function () { return this.__hhhInt || ""; },
+        set: function (v) { this.__hhhInt = String(v); },
+        configurable: true,
+      });
+    } catch (e) {}
   });
   // Werbe-SDKs (Google IMA) prüfen, ob ihr Skript von einer Google-Adresse kommt: also die echte Adresse zeigen
   try {
