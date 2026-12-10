@@ -58,7 +58,7 @@ const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 const ACCEPT_LANG = "en-US,en;q=0.9";
 // Roblox und sein Captcha (Arkose Labs) bekommen die echte Browser-Kennung, weil das Captcha sie mit dem Gerät abgleicht
-const REAL_UA_HOSTS = /(^|\.)(roblox\.com|rbxcdn\.com|robloxlabs\.com|arkoselabs\.com|funcaptcha\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn|geo-fs\.com)$/i;
+const REAL_UA_HOSTS = /(^|\.)(roblox\.com|rbxcdn\.com|robloxlabs\.com|arkoselabs\.com|funcaptcha\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn|geo-fs\.com|chess\.com|chesscomfiles\.com)$/i;
 const uaFor = (host, req) => (REAL_UA_HOSTS.test(host) && req && req.headers["user-agent"]) || UA;
 
 // Header, die NICHT zur Zielseite weitergereicht werden (Privatsphäre bzw. vom Proxy selbst gesetzt).
@@ -1658,6 +1658,18 @@ setTimeout(function(){p("(10 s um)")},10000);
       "sec-gpc": "1",
     };
     if (isNav) headers["upgrade-insecure-requests"] = "1";
+    // Seiten mit echter Browser-Kennung (z. B. chess.com): Kennung, Sprache und Client-Hints müssen zusammenpassen,
+    // sonst wirkt die Anfrage wie ein Skript. Darum kommen sie 1:1 vom Browser, und die Sec-Fetch-Header werden passend gesetzt.
+    if (REAL_UA_HOSTS.test(target.hostname)) {
+      delete headers.dnt;
+      delete headers["sec-gpc"];
+      if (req.headers["accept-language"] && !cfg.lang) headers["accept-language"] = req.headers["accept-language"];
+      for (const [k, v] of Object.entries(req.headers)) if (/^sec-ch-ua(-(mobile|platform))?$/.test(k)) headers[k] = v;
+      const sameSite = (() => { try { return new URL(headers.referer).origin === target.origin; } catch { return false; } })();
+      headers["sec-fetch-dest"] = dest || (isNav ? "document" : "empty");
+      headers["sec-fetch-mode"] = req.headers["sec-fetch-mode"] || (isNav ? "navigate" : "cors");
+      headers["sec-fetch-site"] = isNav && !req.headers.referer ? "none" : sameSite ? "same-origin" : "cross-site";
+    }
     if (req.headers.range) headers.range = req.headers.range;
     if (req.headers.origin || !["GET", "HEAD"].includes(req.method)) {
       headers.origin = new URL(headers.referer).origin;
