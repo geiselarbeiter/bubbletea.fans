@@ -38,9 +38,6 @@
   .logo i{position:relative;width:14px;height:14px;border-radius:50%;background:var(--accent);display:block;transition:background .3s}
   .logo i::after{content:"";position:absolute;width:6px;height:6px;border-radius:50%;background:var(--accent);right:-7px;top:-5px;opacity:.55;transition:background .3s}
   .right{display:flex;align-items:center;gap:28px}
-  nav{display:flex;gap:28px}
-  nav a{color:var(--muted);text-decoration:none;font-size:.9rem;transition:color .2s}
-  nav a:hover{color:var(--ink)}
   .gear{
     width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);
     color:var(--ink);cursor:pointer;display:grid;place-items:center;transition:transform .4s,border-color .2s;
@@ -80,7 +77,7 @@
   .gs-item small{margin:0}
   .gs-empty{grid-column:1/-1;padding:16px;text-align:center;color:var(--muted);font-size:.9rem}
   .gs-note{margin-top:14px;color:var(--muted);font-size:.85rem}
-  .gs-note a{color:var(--ink)}
+  .gs-note a,.gs-empty a{color:var(--ink)}
   .banner{width:100%;max-width:620px;margin:0 0 14px;text-align:left;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:14px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:.9rem}
   .banner.warn{border-left-color:#d4a017}
   .banner.alert{border-left-color:#c62828}
@@ -151,7 +148,6 @@
 <header>
   <div class="logo"><i></i>bubbletea.fans</div>
   <div class="right">
-    <nav><a href="/login" id="acct">Anmelden</a></nav>
     <button class="gear" id="open" aria-label="Einstellungen">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
@@ -174,7 +170,7 @@
 
 <footer>
   <span>© 2026 bubbletea.fans</span>
-  <div><a href="/impressum">Impressum</a><a href="/agb">AGB</a><a href="/datenschutz">Datenschutz</a></div>
+  <div><a href="/impressum">Impressum</a><a href="/agb">AGB</a><a href="/datenschutz">Datenschutz</a><a href="/vorschlagen">Seite vorschlagen</a></div>
 </footer>
 
 <div class="scrim" id="scrim"></div>
@@ -221,7 +217,7 @@
         <option value="startpage">Startpage</option>
         <option value="ecosia">Ecosia</option>
       </select>
-      <small>Google und Bing sperren Proxys manchmal mit Bot-Prüfungen. Ohne Zugang ist nur DuckDuckGo freigegeben.</small>
+      <small>Google und Bing sperren Proxys manchmal mit Bot-Prüfungen.</small>
     </div>
 
     <div class="grp">Darstellung</div>
@@ -291,6 +287,9 @@
     <div class="drow"><span>Verlauf</span><a class="act" href="/__clear">Löschen</a></div>
     <div class="drow"><span>Cookies &amp; Websitedaten</span><button class="act" id="wipe" type="button">Löschen</button></div>
     <div class="drow"><span>Alle Einstellungen</span><button class="act" id="reset" type="button">Zurücksetzen</button></div>
+
+    <div class="grp">Konto</div>
+    <div class="drow"><span id="who">Konto</span><a class="act" href="/login" id="acct">Anmelden</a></div>
 
   </div>
 </aside>
@@ -377,7 +376,7 @@
   }
 
   fetch("/api/me",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){
-    var a=$("#acct");if(a&&d.loggedIn)a.textContent=d.name;
+    if(d.loggedIn){$("#who").textContent=d.name;$("#acct").textContent="Verwalten";}
   }).catch(function(){});
 
   apply();

@@ -1126,7 +1126,7 @@ function barMain(B, O) {
         d.appendChild(b);
         n++;
       });
-      if (!n) { var p = document.createElement("p"); p.textContent = "Keine freigegebene Seite gefunden."; d.appendChild(p); }
+      if (!n) { var p = document.createElement("p"); p.textContent = "Nichts gefunden."; d.appendChild(p); }
       d.classList.remove("hide");
     }
     var closeDrop = function () { $("d").classList.add("hide"); };
