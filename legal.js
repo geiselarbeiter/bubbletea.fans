@@ -75,7 +75,7 @@ const datenschutz = () => wrap('Datenschutzerklärung', `
 <p>Hier steht, welche personenbezogenen Daten bei der Nutzung von bubbletea.fans verarbeitet werden und warum. Wir setzen keine Werbe-, Analyse- oder Tracking-Dienste ein und binden auf unseren eigenen Seiten keine externen Schriften, Skripte oder Bilder ein.</p>
 
 <h2>1. Verantwortlicher</h2>
-<p>${address}<br>E-Mail: ${mail}</p>
+<p>E-Mail: ${mail}</p>
 
 <h2>2. Hosting</h2>
 <p>Der Dienst läuft bei dem Hosting-Anbieter ${OP.host}. Beim Aufruf der Seite verarbeitet der Hoster technisch bedingt Verbindungsdaten (insbesondere deine IP-Adresse, Zeitpunkt und angefragte Adresse), um die Seite auszuliefern und den Betrieb zu sichern. Wir selbst führen keine Zugriffsprotokolle mit IP-Adressen.</p>
