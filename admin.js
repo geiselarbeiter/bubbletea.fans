@@ -145,7 +145,7 @@ ${table(['Name', 'Rolle', 'Status', 'Läuft ab', 'Aktionen'], rows, 'Kein passen
 <div class="inline">${btn('/wl/group/toggle', { id: g.id }, g.enabled ? 'Ausschalten' : 'Einschalten')}${delForm('/wl/group/delete', g.id, 'Gruppe löschen')}</div></div>
 <div class="chips">${g.hosts.map(h => btn('/wl/host/remove', { id: h.id }, esc(h.pattern) + (h.hidden ? ' <span class="muted">· technisch</span>' : '') + ' ✕')).join('') || '<span class="empty">Keine Domains</span>'}</div>
 ${form('/wl/host/add', `${hidden('group_id', g.id)}<input name="pattern" placeholder="domain.com" autocapitalize="none" required><button class="ghost" type="submit">Hinzufügen</button><label class="chk"><input type="checkbox" name="technical" value="yes"> nur technisch (nicht vorschlagen)</label>`, 'inline')}</div>`).join('');
-      return head('Gast-Zugang', 'Welche Seiten ohne Anmeldung erreichbar sind. Eine Domain gilt mit allen Unterdomains.') + `
+      return head('Gast-Zugang', 'Welche Seiten Gäste ohne Anmeldung öffnen dürfen. Eine Domain gilt mit allen Unterdomains. Was eine erlaubte Seite selbst nachlädt (CDN, Skripte, Bilder, Frames), muss nicht eingetragen werden.') + `
 <div class="card"><div class="cardhead" style="margin:0"><h2>Gäste sind <span class="pill ${on ? 'good' : 'bad'}">${on ? 'zugelassen' : 'alle gesperrt'}</span></h2>${btn('/guest/toggle', {}, on ? 'Gast-Zugang ausschalten' : 'Gast-Zugang einschalten')}</div></div>
 ${cards || '<p class="empty">Noch keine Gruppen.</p>'}
 <div class="card"><h2>Neue Gruppe</h2>${form('/wl/group/create', '<input name="name" placeholder="z. B. Spiele" required maxlength="40"><button class="ghost" type="submit">Gruppe anlegen</button>', 'inline')}</div>`;
@@ -154,11 +154,13 @@ ${cards || '<p class="empty">Noch keine Gruppen.</p>'}
     '/suggestions'() {
       const sugs = content.suggestions();
       const cats = [...new Set(sugs.map(s => s.category).filter(Boolean))];
+      const shown = new Set(rules.visibleSuggestions().map(i => i.url));
       const rows = sugs.map(s => {
         const ok = rules.guestAllowed(s.url);
-        return `<tr><td><b>${esc(s.name)}</b><div class="muted">${esc(s.url)}</div></td><td>${esc(s.category || '–')}</td><td><span class="pill ${ok ? 'good' : 'bad'}">${ok ? 'sichtbar' : 'nicht freigegeben'}</span></td><td>${btn('/sug/remove', { id: s.id }, 'Entfernen', 'ghost danger')}</td></tr>`;
+        const [cls, label] = !ok ? ['bad', 'nicht freigegeben'] : shown.has(s.url) ? ['good', 'sichtbar'] : ['', 'ausgeblendet (Seite schon vorhanden)'];
+        return `<tr><td><b>${esc(s.name)}</b><div class="muted">${esc(s.url)}</div></td><td>${esc(s.category || '–')}</td><td><span class="pill ${cls}">${label}</span></td><td>${btn('/sug/remove', { id: s.id }, 'Entfernen', 'ghost danger')}</td></tr>`;
       });
-      return head('Vorschläge', 'Jede freigegebene Domain erscheint automatisch unter der Suchleiste (außer „technisch“). Hier ergänzt du zusätzliche Einträge mit eigenem Namen oder direktem Link.') + `
+      return head('Vorschläge', 'Jede freigegebene Domain erscheint automatisch unter der Suchleiste (außer „technisch“). Pro Seite wird nur ein Vorschlag gezeigt, nämlich der mit dem kürzesten Pfad (die Startseite). Hier ergänzt du zusätzliche Einträge mit eigenem Namen oder direktem Link.') + `
 <div class="card"><h2>Neuer Vorschlag</h2><form method="post" action="/sug/add"><div class="grid">
 <div><label for="sn">Name</label><input id="sn" name="name" maxlength="60" required></div>
 <div><label for="su">Adresse</label><input id="su" name="url" placeholder="https://…" autocapitalize="none" required></div>
@@ -175,7 +177,7 @@ ${cards || '<p class="empty">Noch keine Gruppen.</p>'}
 
     '/blocklist'() {
       const list = rules.blocklist();
-      return head('Sperrliste', 'Diese Domains sind für alle gesperrt, auch für angemeldete Nutzer.') + `
+      return head('Sperrliste', 'Diese Domains lassen sich für niemanden direkt öffnen, auch nicht für angemeldete Nutzer. Was eine geöffnete Seite selbst nachlädt, wird nicht geprüft.') + `
 <div class="card"><h2>Domain sperren</h2>${form('/bl/add', '<input name="pattern" placeholder="domain.com" autocapitalize="none" required><button type="submit">Sperren</button>', 'inline')}</div>
 <div class="card"><h2>Gesperrt (${list.length})</h2><div class="chips" style="margin:0">${list.map(b => btn('/bl/remove', { id: b.id }, esc(b.pattern) + ' ✕')).join('') || '<span class="empty">Keine</span>'}</div></div>`;
     },
@@ -183,7 +185,7 @@ ${cards || '<p class="empty">Noch keine Gruppen.</p>'}
     '/seen'() {
       const opts = rules.groups().map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
       const rows = seen(50).map(s => `<tr><td>${esc(s.host)}</td><td>${s.n}</td><td>${new Date(s.last).toISOString().slice(0, 16).replace('T', ' ')}</td><td>${form('/seen/allow', `${hidden('host', s.host)}<select name="group_id">${opts}</select><button class="ghost" type="submit">Freigeben</button>`, 'inline')}</td></tr>`);
-      return head('Blockierte Anfragen', 'Hosts, die Gäste vergeblich aufgerufen haben (nur Host und Anzahl, keine IP-Adressen). Fehlt einer Seite eine CDN-Domain, gibst du sie hier frei.') + `
+      return head('Blockierte Anfragen', 'Seiten, die Gäste vergeblich aufrufen wollten (nur Host und Anzahl, keine IP-Adressen). Was eine erlaubte Seite selbst nachlädt (z. B. von einem CDN), wird nicht blockiert und taucht hier nicht auf.') + `
 <div class="card">${table(['Host', 'Anzahl', 'Zuletzt (UTC)', 'Freigeben in'], rows, 'Noch nichts blockiert.')}</div>
 ${rows.length ? btn('/seen/clear', {}, 'Liste leeren') : ''}`;
     },

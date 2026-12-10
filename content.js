@@ -4,46 +4,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { esc } = require('./theme.js');
 
-// Startliste der Vorschläge. Angezeigt wird nur, was für Gäste auch freigegeben ist.
+// Startliste der Vorschläge: pro Seite ein Eintrag (die Startseite). Angezeigt wird nur, was für Gäste auch freigegeben ist.
 const SEED = {
   'Suche': [['DuckDuckGo', 'https://duckduckgo.com/']],
-  'CrazyGames': [
-    ['CrazyGames', 'https://www.crazygames.com/'],
-    ['CrazyGames: Action', 'https://www.crazygames.com/c/action'],
-    ['CrazyGames: Autofahren', 'https://www.crazygames.com/c/driving'],
-    ['CrazyGames: Shooter', 'https://www.crazygames.com/c/shooting'],
-    ['CrazyGames: .io-Spiele', 'https://www.crazygames.com/c/io'],
-    ['CrazyGames: 2 Spieler', 'https://www.crazygames.com/multiplayer?tab=2-player'],
-    ['CrazyGames: Multiplayer', 'https://www.crazygames.com/multiplayer'],
-    ['CrazyGames: 3D', 'https://www.crazygames.com/t/3d'],
-    ['CrazyGames: Battle', 'https://www.crazygames.com/t/battle'],
-    ['CrazyGames: Crash', 'https://www.crazygames.com/t/crash']
-  ],
-  'Poki': [
-    ['Poki', 'https://poki.com/de'],
-    ['Poki: Beliebt', 'https://poki.com/en/popular'],
-    ['Poki: Action', 'https://poki.com/en/action'],
-    ['Poki: Abenteuer', 'https://poki.com/en/adventure'],
-    ['Poki: Rennspiele', 'https://poki.com/en/racing'],
-    ['Poki: Autospiele', 'https://poki.com/en/car'],
-    ['Poki: Sport', 'https://poki.com/en/sports'],
-    ['Poki: Geschicklichkeit', 'https://poki.com/en/skill'],
-    ['Poki: Laufspiele', 'https://poki.com/de/laufen'],
-    ['Poki: 2 Spieler', 'https://poki.com/de/2-spieler']
-  ],
-  'OnlineGames.io': [
-    ['OnlineGames.io', 'https://www.onlinegames.io/'],
-    ['OnlineGames: Beste Spiele', 'https://www.onlinegames.io/best-games/'],
-    ['OnlineGames: Rennspiele', 'https://www.onlinegames.io/t/racing/'],
-    ['OnlineGames: Autos', 'https://www.onlinegames.io/t/car/'],
-    ['OnlineGames: 2 Spieler', 'https://www.onlinegames.io/t/2-player/'],
-    ['OnlineGames: Multiplayer', 'https://www.onlinegames.io/t/multiplayer/'],
-    ['OnlineGames: Strategie', 'https://www.onlinegames.io/t/strategy/'],
-    ['OnlineGames: .io-Spiele', 'https://www.onlinegames.io/t/io-games/']
-  ],
+  'CrazyGames': [['CrazyGames', 'https://www.crazygames.com/']],
+  'Poki': [['Poki', 'https://poki.com/de']],
+  'OnlineGames.io': [['OnlineGames.io', 'https://www.onlinegames.io/']],
   'Social': [
     ['TikTok', 'https://www.tiktok.com/'],
-    ['TikTok: Entdecken', 'https://www.tiktok.com/explore'],
     ['Discord', 'https://discord.com/app']
   ]
 };
