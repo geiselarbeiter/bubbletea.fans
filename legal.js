@@ -117,7 +117,6 @@ const datenschutz = () => wrap('Datenschutzerklärung', `
 
 <h2>6. Deine Rechte</h2>
 <p>Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch gegen Verarbeitungen auf Grundlage berechtigter Interessen (Art. 21). Schreib dazu an ${mail}.</p>
-<p>Du kannst dich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren. Für uns zuständig ist das Bayerische Landesamt für Datenschutzaufsicht (BayLDA), Promenade 18, 91522 Ansbach, <a href="https://www.lda.bayern.de" rel="noopener noreferrer">www.lda.bayern.de</a>.</p>
 
 <h2>7. Pflicht zur Bereitstellung, automatische Entscheidungen</h2>
 <p>Du musst keine Daten angeben. Ohne die oben genannten Verarbeitungen kann der Dienst aber nicht funktionieren. Eine automatisierte Entscheidungsfindung oder ein Profiling findet nicht statt.</p>
