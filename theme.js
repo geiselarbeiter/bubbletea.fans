@@ -66,6 +66,16 @@ code{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding
 .box{width:100%;max-width:440px}
 .box h1{margin-bottom:10px}
 .box>p{margin-bottom:20px}
+.site main:has(.legal){justify-content:flex-start}
+.legal{width:100%;max-width:720px;line-height:1.65}
+.legal h1{margin-bottom:6px}
+.legal .stand{color:var(--muted);font-size:.85rem;margin-bottom:26px}
+.legal h2{margin:30px 0 8px}
+.legal h3{font-weight:500;font-size:.95rem;margin:18px 0 6px}
+.legal p{margin-bottom:12px}
+.legal ul{margin:0 0 12px 1.3em}
+.legal li{margin-bottom:6px}
+.legal a{color:inherit}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:26px}
 .panel label{margin-top:16px}
 .panel label:first-child{margin-top:0}
