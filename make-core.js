@@ -1,4 +1,9 @@
 const fs = require('fs');
+// Achtung: überschreibt proxy-core.js mit dem Stand des ALTEN Proxys (altes Design, ohne die neuen Funktionen).
+if (!process.argv.includes('--force')) {
+  console.error('Abgebrochen: make-core.js würde proxy-core.js mit dem alten Design überschreiben. Nur mit --force ausführen.');
+  process.exit(1);
+}
 let s = fs.readFileSync('/home/bubble/husshussproxy/server.js', 'utf8');
 function must(ok, msg) { if (!ok) { console.error('FEHLER: ' + msg); process.exit(1); } }
 must(s.includes('http.createServer'), 'http.createServer nicht gefunden.');

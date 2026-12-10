@@ -2,9 +2,11 @@
 // bubbletea.fans – Proxy-Anbindung: lädt den Proxy-Kern (proxy-core.js) und setzt die Zugangsprüfung davor
 const http = require('node:http');
 const { AsyncLocalStorage } = require('node:async_hooks');
+const theme = require('./theme.js');
+const { esc } = theme;
 
 module.exports = function init(D) {
-  const { db, getSession, esc, page, send, redirect } = D;
+  const { db, getSession, send, redirect, content } = D;
   const als = new AsyncLocalStorage();
   process.on('unhandledRejection', e => console.error('unhandledRejection:', e));
 
@@ -62,13 +64,16 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
   }, 60 * 60 * 1000).unref();
 
   /* ---------- Sperrseite ---------- */
-  function blockedPage(host, v) {
+  function blockedPage(host, v, cookie) {
     const msg = v === 'blocklist' ? 'Diese Seite ist gesperrt.'
       : v === 'guests_off' ? 'Der Gast-Zugang ist im Moment ausgeschaltet. Bitte melde dich an.'
       : v === 'bad' ? 'Ungültige Adresse.'
       : 'Diese Seite ist ohne Zugang nicht freigeschaltet.';
-    const login = (v === 'guest' || v === 'guests_off') ? '<p><a href="/login">Mit Zugang anmelden</a></p>' : '';
-    return page('Nicht verfügbar', `<div class="wrap"><h1>Nicht verfügbar</h1><p><code>${esc(host || '?')}</code></p><p>${msg}</p>${login}<p><a href="/">← Zur Startseite</a></p></div>`, true);
+    const login = (v === 'guest' || v === 'guests_off') ? '<a class="btn ghost" href="/login">Mit Zugang anmelden</a>' : '';
+    return theme.sitePage({
+      title: 'Nicht verfügbar', noindex: true, cookie,
+      body: `<div class="box center"><h1>Nicht verfügbar</h1><p><code>${esc(host || '?')}</code></p><p style="margin-top:12px">${msg}</p><div class="row"><a class="btn" href="/?hub=1">Zur Startseite</a>${login}</div></div>`
+    });
   }
   function deny(req, res, host, v) {
     if (v === 'guest') noteBlocked(host);
@@ -79,11 +84,11 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       'Cache-Control': 'no-store',
       'X-Hhh-Blocked': '1'
     });
-    res.end(nav ? blockedPage(host, v) : 'Blocked');
+    res.end(nav ? blockedPage(host, v, req.headers.cookie) : 'Blocked');
   }
-  function blockedResponse(input, host, v) {
+  function blockedResponse(input, host, v, cookie) {
     if (v === 'guest') noteBlocked(host);
-    const r = new Response(blockedPage(host, v), { status: 403, headers: { 'content-type': 'text/html; charset=utf-8', 'x-hhh-blocked': '1' } });
+    const r = new Response(blockedPage(host, v, cookie), { status: 403, headers: { 'content-type': 'text/html; charset=utf-8', 'x-hhh-blocked': '1' } });
     try { Object.defineProperty(r, 'url', { value: String(typeof input === 'string' || input instanceof URL ? input : input.url) }); } catch {}
     return r;
   }
@@ -96,13 +101,13 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     let host = '';
     try { host = new URL(typeof input === 'string' || input instanceof URL ? input : input.url).hostname; } catch {}
     const v = verdict(host, ctx.loggedIn);
-    if (v !== 'ok') return blockedResponse(input, host.toLowerCase(), v);
+    if (v !== 'ok') return blockedResponse(input, host.toLowerCase(), v, ctx.cookie);
     const r = await realFetch.call(undefined, input, init);
     try {
       const h2 = new URL(r.url).hostname;
       if (h2 && h2 !== host) {
         const v2 = verdict(h2, ctx.loggedIn);
-        if (v2 !== 'ok') { try { if (r.body) r.body.cancel(); } catch {} return blockedResponse(input, h2.toLowerCase(), v2); }
+        if (v2 !== 'ok') { try { if (r.body) r.body.cancel(); } catch {} return blockedResponse(input, h2.toLowerCase(), v2, ctx.cookie); }
       }
     } catch {}
     return r;
@@ -142,7 +147,7 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     res.writeHead(302, { Location: '/p/' + u.protocol.slice(0, -1) + '/' + u.host + u.pathname + u.search + u.hash, 'Cache-Control': 'no-store' });
     res.end();
   }
-  const ctxOf = req => { const s = getSession(req, 'site'); return { loggedIn: !!s, admin: !!s && s.role === 'admin' }; };
+  const ctxOf = req => { const s = getSession(req, 'site'); return { loggedIn: !!s, admin: !!s && s.role === 'admin', cookie: req.headers.cookie }; };
 
   async function handle(req, res, url) {
     const p = url.pathname;
@@ -155,6 +160,9 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       const v = verdict(host, ctx.loggedIn);
       if (v !== 'ok') return deny(req, res, host, v);
     }
+    // Angaben für die Menüleiste, die der Kern in geöffnete Seiten einsetzt
+    req.hhhBar = { ...theme.prefs(req.headers.cookie), guest: !ctx.loggedIn };
+    if (!ctx.loggedIn) req.hhhBar.items = guestSuggestions().map(i => [i.name, i.host, i.url]);
     res.removeHeader('X-Content-Type-Options'); // der Kern liefert Skripte mit falschem Dateityp bewusst ohne nosniff
     als.run(ctx, () => { core.emit('request', req, res); });
   }
@@ -180,53 +188,27 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     if (core.requestTimeout === 0) server.requestTimeout = 0;
   }
 
-  /* ---------- Admin-Oberfläche ---------- */
-  const AMSG = {
-    wl_ok: ['ok', 'Gespeichert.'],
-    wl_bad: ['err', 'Ungültige Eingabe (z. B. example.com).'],
-    wl_exists: ['err', 'Gibt es schon.'],
-    wl_confirm: ['err', 'Zum Löschen bitte das Häkchen setzen.']
+  /* ---------- Vorschläge für Gäste ---------- */
+  function guestAllowed(u) {
+    try { return verdict(new URL(u).hostname, false) === 'ok'; } catch { return false; }
+  }
+  const guestSuggestions = () => content.suggestions().filter(s => guestAllowed(s.url)).map(s => ({ name: s.name, url: s.url, category: s.category, host: new URL(s.url).hostname.replace(/^www\./, '') }));
+
+  /* ---------- Regeln fürs Admin-Panel ---------- */
+  const rules = {
+    guestsOn: () => GUEST,
+    guestAllowed,
+    groups() {
+      const hosts = db.prepare('SELECT id, pattern FROM wl_hosts WHERE group_id = ? ORDER BY pattern');
+      return db.prepare('SELECT id, name, enabled FROM wl_groups ORDER BY name').all().map(g => ({ ...g, hosts: hosts.all(g.id) }));
+    },
+    blocklist: () => db.prepare('SELECT id, pattern FROM blocklist ORDER BY pattern').all()
   };
-  const notice = code => (code && Object.hasOwn(AMSG, code)) ? `<div class="${AMSG[code][0]}">${esc(AMSG[code][1])}</div>` : '';
   const PAT_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
   function cleanPat(s) {
     s = String(s || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^\*\./, '').replace(/[/?#].*$/, '').replace(/:\d+$/, '');
     return PAT_RE.test(s) && s.length <= 253 ? s : null;
   }
-  const INP = 'style="width:230px;padding:8px 14px;border-radius:999px"';
-
-  function adminHtml() {
-    const groups = db.prepare('SELECT id, name, enabled FROM wl_groups ORDER BY name').all();
-    const hostsOf = db.prepare('SELECT id, pattern FROM wl_hosts WHERE group_id = ? ORDER BY pattern');
-    const gcards = groups.map(g => {
-      const hs = hostsOf.all(g.id).map(h => `<form method="post" action="/wl/host/remove" style="display:inline-flex;margin:0 8px 8px 0"><input type="hidden" name="id" value="${h.id}"><button class="ghost" type="submit" title="Entfernen">${esc(h.pattern)} ✕</button></form>`).join('');
-      return `<div style="border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;background:var(--card)">
-<div class="top"><b>${esc(g.name)}${g.enabled ? '' : ' (aus)'}</b><div class="acts">
-<form method="post" action="/wl/group/toggle"><input type="hidden" name="id" value="${g.id}"><button class="ghost" type="submit">${g.enabled ? 'Ausschalten' : 'Einschalten'}</button></form>
-<form method="post" action="/wl/group/delete"><input type="hidden" name="id" value="${g.id}"><label class="chk"><input type="checkbox" name="confirm" value="yes"> sicher</label><button class="ghost" type="submit">Gruppe löschen</button></form></div></div>
-<div style="margin:12px 0 4px">${hs || '<span style="color:var(--muted)">Keine Domains</span>'}</div>
-<form method="post" action="/wl/host/add" class="acts"><input type="hidden" name="group_id" value="${g.id}"><input name="pattern" placeholder="domain.com" autocapitalize="none" required ${INP}><button class="ghost" type="submit">Hinzufügen</button></form></div>`;
-    }).join('');
-    const bl = db.prepare('SELECT id, pattern FROM blocklist ORDER BY pattern').all().map(b => `<form method="post" action="/bl/remove" style="display:inline-flex;margin:0 8px 8px 0"><input type="hidden" name="id" value="${b.id}"><button class="ghost" type="submit" title="Entfernen">${esc(b.pattern)} ✕</button></form>`).join('');
-    const opts = groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
-    const seen = db.prepare('SELECT host, n, last FROM blocked_hosts ORDER BY n DESC, last DESC LIMIT 30').all();
-    const seenRows = seen.map(s => `<tr><td>${esc(s.host)}</td><td>${s.n}</td><td>${new Date(s.last).toISOString().slice(0, 16).replace('T', ' ')}</td><td class="acts"><form method="post" action="/seen/allow"><input type="hidden" name="host" value="${esc(s.host)}"><select name="group_id" style="width:auto;padding:8px 12px;border-radius:999px">${opts}</select><button class="ghost" type="submit">Freigeben</button></form></td></tr>`).join('');
-    return `<h2>Gast-Zugang</h2>
-<p>Gäste (ohne Anmeldung) dürfen nur freigegebene Seiten öffnen. Status: <b>${GUEST ? 'an' : 'AUS (alle Gäste gesperrt)'}</b></p>
-<form method="post" action="/guest/toggle"><button class="ghost" type="submit">${GUEST ? 'Gast-Zugang ausschalten' : 'Gast-Zugang einschalten'}</button></form>
-<h2>Freigegebene Seiten für Gäste</h2>
-<p>Eine Domain gilt mit allen Unterdomains (crazygames.com erlaubt auch games.crazygames.com). Viele Seiten brauchen zusätzlich CDN-Domains, die du unten bei „Blockierte Gast-Hosts“ freigeben kannst.</p>
-${gcards || '<p>Noch keine Gruppen.</p>'}
-<form method="post" action="/wl/group/create" class="acts"><input name="name" placeholder="Neue Gruppe, z. B. Spiele" required maxlength="40" ${INP}><button class="ghost" type="submit">Gruppe anlegen</button></form>
-<h2>Gesperrte Seiten (für alle)</h2>
-<div style="margin-bottom:8px">${bl || '<span style="color:var(--muted)">Keine</span>'}</div>
-<form method="post" action="/bl/add" class="acts"><input name="pattern" placeholder="domain.com" autocapitalize="none" required ${INP}><button class="ghost" type="submit">Sperren</button></form>
-<h2>Blockierte Gast-Hosts</h2>
-<p>Hosts, die Gäste zuletzt vergeblich aufgerufen haben (nur Host und Anzahl, keine IP-Adressen).</p>
-<div class="tbl"><table><tr><th>Host</th><th>Anzahl</th><th>Zuletzt (UTC)</th><th>Aktion</th></tr>${seenRows || '<tr><td colspan="4">Noch nichts blockiert.</td></tr>'}</table></div>
-<form method="post" action="/seen/clear" style="margin-top:12px"><button class="ghost" type="submit">Liste leeren</button></form>`;
-  }
-
   function adminPost(p, f) {
     const id = parseInt(f.get('id') || f.get('group_id') || '', 10);
     const group = () => (Number.isFinite(id) ? db.prepare('SELECT id FROM wl_groups WHERE id = ?').get(id) : null);
@@ -255,6 +237,7 @@ ${gcards || '<p>Noch keine Gruppen.</p>'}
         const pat = cleanPat(f.get('pattern'));
         if (!pat || !group()) return 'wl_bad';
         db.prepare('INSERT OR IGNORE INTO wl_hosts (group_id, pattern) VALUES (?, ?)').run(id, pat);
+        if (f.get('suggest') === 'yes') content.addSuggestion(pat, 'https://' + pat + '/', db.prepare('SELECT name FROM wl_groups WHERE id = ?').get(id).name);
         return mut('wl_ok');
       }
       case '/wl/host/remove':
@@ -286,17 +269,30 @@ ${gcards || '<p>Noch keine Gruppen.</p>'}
     }
   }
 
-  // Startseite: Verlauf ("Zuletzt besucht") und Banner aus dem Proxy-Kern einsetzen
+  // Gäste bekommen statt der freien Suchleiste eine Auswahl freigegebener Seiten (Enter tut dort nichts)
+  function guestSearch() {
+    if (!GUEST) return '<div class="gs"><p class="gs-note">Der Gast-Zugang ist im Moment ausgeschaltet. <a href="/login">Anmelden</a></p></div>';
+    const items = guestSuggestions().map(i => `<a class="gs-item" href="/go?q=${encodeURIComponent(i.url)}" data-s="${esc((i.name + ' ' + i.host + ' ' + i.category).toLowerCase())}"><i>${esc(i.name.charAt(0).toUpperCase())}</i><span><b>${esc(i.name)}</b><small>${esc(i.host)}</small></span></a>`).join('');
+    return `<div class="gs" id="gs"><input class="search" id="gq" type="text" placeholder="Seite suchen und auswählen" autocomplete="off" spellcheck="false" autocapitalize="none" aria-controls="gl" aria-expanded="false">
+<div class="gs-list" id="gl" hidden>${items}<p class="gs-empty" id="ge" hidden>Keine freigegebene Seite gefunden.</p></div>
+<p class="gs-note">Als Gast wählst du eine Seite aus den Vorschlägen. <a href="/login">Anmelden</a> für die freie Suche.</p></div>`;
+  }
+
+  // Startseite: passende Suchleiste, Verlauf ("Zuletzt besucht") und Banner einsetzen
   function decorateIndex(html, req) {
+    const ctx = ctxOf(req);
     let hist = '';
-    let banner = '';
     try {
       const m = /(?:^|;\s*)hhh_h=([^;]*)/.exec(req.headers.cookie || '');
       if (CX.histHtml) hist = CX.histHtml(m ? m[1] : '');
     } catch {}
-    try { if (CX.bannerHtml) banner = CX.bannerHtml(); } catch {}
-    return html.replace('<!--BANNER-->', () => banner).replace('<!--HISTORY-->', () => hist);
+    if (!ctx.loggedIn) {
+      const form = guestSearch();
+      html = html.replace(/<!--SEARCH-->[\s\S]*?<!--\/SEARCH-->/, () => form);
+    }
+    const banner = content.bannerHtml(ctx.loggedIn);
+    return html.replace('<!--BANNER-->', () => (banner ? `<div class="banners">${banner}</div>` : '')).replace('<!--HISTORY-->', () => hist);
   }
 
-  return { wants: (req, url) => !OWN.has(url.pathname), handle, upgrade, tune, notice, adminHtml, adminPost, decorateIndex };
+  return { wants: (req, url) => !OWN.has(url.pathname), handle, upgrade, tune, rules, adminPost, decorateIndex };
 };
