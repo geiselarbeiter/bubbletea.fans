@@ -28,7 +28,7 @@ const MSG = {
 
 const NAV = [
   ['', [['/', 'Übersicht']]],
-  ['Zugriff', [['/users', 'Zugänge'], ['/guests', 'Gast-Zugang'], ['/suggestions', 'Vorschläge'], ['/blocklist', 'Sperrliste'], ['/seen', 'Blockierte Anfragen']]],
+  ['Zugriff', [['/users', 'Zugänge'], ['/guests', 'Gast-Zugang'], ['/suggestions', 'Vorschläge'], ['/blocklist', 'Sperrliste'], ['/requests', 'Seitenwünsche'], ['/seen', 'Blockierte Anfragen']]],
   ['Inhalte', [['/banner', 'Infobanner']]]
 ];
 
@@ -103,15 +103,16 @@ module.exports = function init({ db, content, rules }) {
   const PAGES = {
     '/'() {
       const users = allUsers();
-      const sugs = content.suggestions();
       const live = content.banners().filter(content.isLive);
+      const wishes = rules.requests();
       const stat = (href, label, value, sub) => `<a class="stat" href="${href}"><span>${label}</span><b>${value}</b><small>${sub}</small></a>`;
       const groups = rules.groups();
       const top = seen(5);
       return head('Übersicht', 'Der aktuelle Stand auf einen Blick.') + `<div class="stats">
 ${stat('/users', 'Zugänge', users.length, `${users.filter(u => status(u)[1] === 'aktiv').length} aktiv · ${users.filter(u => u.role === 'admin').length} Admin`)}
 ${stat('/guests', 'Gast-Zugang', rules.guestsOn() ? 'An' : 'Aus', `${groups.filter(g => g.enabled).length} von ${groups.length} Gruppen aktiv`)}
-${stat('/suggestions', 'Vorschläge', sugs.filter(s => rules.guestAllowed(s.url)).length, `von ${sugs.length} für Gäste sichtbar`)}
+${stat('/suggestions', 'Vorschläge', rules.visibleSuggestions().length, 'für Gäste sichtbar')}
+${stat('/requests', 'Seitenwünsche', wishes.length, 'offen')}
 ${stat('/banner', 'Infobanner', live.length, live.length === 1 ? 'wird angezeigt' : 'werden angezeigt')}
 </div><div class="card"><div class="cardhead"><h2>Häufig blockiert</h2><a class="btn ghost" href="/seen">Alle ansehen</a></div>
 ${table(['Host', 'Anzahl'], top.map(s => `<tr><td>${esc(s.host)}</td><td>${s.n}</td></tr>`), 'Noch nichts blockiert.')}</div>`;
@@ -142,8 +143,8 @@ ${table(['Name', 'Rolle', 'Status', 'Läuft ab', 'Aktionen'], rows, 'Kein passen
       const on = rules.guestsOn();
       const cards = rules.groups().map(g => `<div class="card"><div class="cardhead"><h2>${esc(g.name)} <span class="pill ${g.enabled ? 'good' : 'bad'}">${g.enabled ? 'an' : 'aus'}</span></h2>
 <div class="inline">${btn('/wl/group/toggle', { id: g.id }, g.enabled ? 'Ausschalten' : 'Einschalten')}${delForm('/wl/group/delete', g.id, 'Gruppe löschen')}</div></div>
-<div class="chips">${g.hosts.map(h => btn('/wl/host/remove', { id: h.id }, esc(h.pattern) + ' ✕')).join('') || '<span class="empty">Keine Domains</span>'}</div>
-${form('/wl/host/add', `${hidden('group_id', g.id)}<input name="pattern" placeholder="domain.com" autocapitalize="none" required><button class="ghost" type="submit">Hinzufügen</button><label class="chk"><input type="checkbox" name="suggest" value="yes"> auch als Vorschlag zeigen</label>`, 'inline')}</div>`).join('');
+<div class="chips">${g.hosts.map(h => btn('/wl/host/remove', { id: h.id }, esc(h.pattern) + (h.hidden ? ' <span class="muted">· technisch</span>' : '') + ' ✕')).join('') || '<span class="empty">Keine Domains</span>'}</div>
+${form('/wl/host/add', `${hidden('group_id', g.id)}<input name="pattern" placeholder="domain.com" autocapitalize="none" required><button class="ghost" type="submit">Hinzufügen</button><label class="chk"><input type="checkbox" name="technical" value="yes"> nur technisch (nicht vorschlagen)</label>`, 'inline')}</div>`).join('');
       return head('Gast-Zugang', 'Welche Seiten ohne Anmeldung erreichbar sind. Eine Domain gilt mit allen Unterdomains.') + `
 <div class="card"><div class="cardhead" style="margin:0"><h2>Gäste sind <span class="pill ${on ? 'good' : 'bad'}">${on ? 'zugelassen' : 'alle gesperrt'}</span></h2>${btn('/guest/toggle', {}, on ? 'Gast-Zugang ausschalten' : 'Gast-Zugang einschalten')}</div></div>
 ${cards || '<p class="empty">Noch keine Gruppen.</p>'}
@@ -157,13 +158,19 @@ ${cards || '<p class="empty">Noch keine Gruppen.</p>'}
         const ok = rules.guestAllowed(s.url);
         return `<tr><td><b>${esc(s.name)}</b><div class="muted">${esc(s.url)}</div></td><td>${esc(s.category || '–')}</td><td><span class="pill ${ok ? 'good' : 'bad'}">${ok ? 'sichtbar' : 'nicht freigegeben'}</span></td><td>${btn('/sug/remove', { id: s.id }, 'Entfernen', 'ghost danger')}</td></tr>`;
       });
-      return head('Vorschläge', 'Diese Einträge sehen Gäste unter der Suchleiste. Angezeigt werden nur Adressen, deren Domain unter „Gast-Zugang“ freigegeben ist.') + `
+      return head('Vorschläge', 'Jede freigegebene Domain erscheint automatisch unter der Suchleiste (außer „technisch“). Hier ergänzt du zusätzliche Einträge mit eigenem Namen oder direktem Link.') + `
 <div class="card"><h2>Neuer Vorschlag</h2><form method="post" action="/sug/add"><div class="grid">
 <div><label for="sn">Name</label><input id="sn" name="name" maxlength="60" required></div>
 <div><label for="su">Adresse</label><input id="su" name="url" placeholder="https://…" autocapitalize="none" required></div>
 <div><label for="sc">Kategorie</label><input id="sc" name="category" maxlength="40" list="cats"><datalist id="cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
 </div><button type="submit">Hinzufügen</button></form></div>
-<div class="card"><h2>Alle Vorschläge (${sugs.length})</h2>${table(['Name', 'Kategorie', 'Status', ''], rows, 'Noch keine Vorschläge.')}</div>`;
+<div class="card"><h2>Eigene Einträge (${sugs.length})</h2>${table(['Name', 'Kategorie', 'Status', ''], rows, 'Noch keine Vorschläge.')}</div>`;
+    },
+
+    '/requests'() {
+      const opts = rules.groups().map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('');
+      const rows = rules.requests().map(r => `<tr><td>${esc(r.host)}</td><td>${r.n}</td><td>${day(r.last)}</td><td><div class="inline">${form('/req/allow', `${hidden('host', r.host)}<select name="group_id">${opts}</select><button class="ghost" type="submit">Freigeben</button>`, 'inline')}${btn('/req/remove', { host: r.host }, 'Ablehnen', 'ghost danger')}</div></td></tr>`);
+      return head('Seitenwünsche', 'Von Besuchern vorgeschlagene Seiten. Gespeichert werden nur Domain, Anzahl und Datum.') + `<div class="card">${table(['Domain', 'Anzahl', 'Zuletzt', 'Aktion'], rows, 'Keine offenen Wünsche.')}</div>`;
     },
 
     '/blocklist'() {
@@ -220,7 +227,7 @@ ${rows.length ? btn('/seen/clear', {}, 'Liste leeren') : ''}`;
   }
 
   // wohin nach dem Absenden eines Formulars
-  const SECTION = [['/users/', '/users'], ['/guest/', '/guests'], ['/wl/', '/guests'], ['/sug/', '/suggestions'], ['/bl/', '/blocklist'], ['/seen/', '/seen'], ['/banner/', '/banner']];
+  const SECTION = [['/users/', '/users'], ['/guest/', '/guests'], ['/wl/', '/guests'], ['/sug/', '/suggestions'], ['/bl/', '/blocklist'], ['/req/', '/requests'], ['/seen/', '/seen'], ['/banner/', '/banner']];
   const back = (p, code) => ((SECTION.find(([pre]) => p.startsWith(pre)) || [, '/'])[1]) + '?m=' + code;
 
   return { render, back, isPage: p => Object.hasOwn(PAGES, p) };

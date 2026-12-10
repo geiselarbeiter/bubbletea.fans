@@ -177,7 +177,7 @@ if(S.accent&&/^#[0-9a-f]{6}$/i.test(S.accent)){r.style.setProperty("--accent",S.
 function loginPage(req, title, intro, error, admin) {
   return theme.sitePage({
     title, noindex: admin, cookie: req.headers.cookie, headerRight: admin ? '' : THEME_SWITCH,
-    body: `<div class="box">${admin ? '' : content.bannerHtml(false)}<h1>${esc(title)}</h1><p>${intro}</p>${error ? `<div class="err">${esc(error)}</div>` : ''}
+    body: `<div class="box">${admin ? '' : content.bannerHtml(false)}<h1>${esc(title)}</h1>${intro ? `<p>${intro}</p>` : ''}${error ? `<div class="err">${esc(error)}</div>` : ''}
 <form class="panel" method="post" action="/login"><label for="n">Name</label><input id="n" name="name" autocomplete="username" autocapitalize="none" required autofocus>
 <label for="p">Passwort</label><input id="p" name="password" type="password" autocomplete="current-password" required>
 <button type="submit">Anmelden</button></form><p class="back"><a href="/?hub=1">← Zurück</a></p></div>`
@@ -185,7 +185,14 @@ function loginPage(req, title, intro, error, admin) {
 }
 const notFound = req => message(req, 'Nicht gefunden', 'Diese Seite gibt es hier nicht.');
 const legalPage = (req, t) => message(req, t, 'Dieser Text wird noch erstellt und muss vor dem öffentlichen Start vorhanden sein.');
-const LOGIN_TEXT = 'Mit einem Zugang kannst du das ganze Internet über bubbletea.fans öffnen. Ohne Zugang sind nur ausgewählte Seiten verfügbar.';
+const LOGIN_TEXT = '';
+// Formular "Seite vorschlagen"
+function wishPage(req, value, state) {
+  const note = { ok: ['ok', 'Danke, dein Vorschlag ist angekommen.'], known: ['ok', 'Diese Seite ist schon verfügbar.'], bad: ['err', 'Bitte eine Adresse wie beispiel.de eingeben.'], limit: ['err', 'Gerade zu viele Vorschläge. Versuch es später nochmal.'] }[state];
+  return page(req, 'Seite vorschlagen', `<div class="box"><h1>Seite vorschlagen</h1><p>Welche Seite fehlt dir?</p>${note ? `<div class="${note[0]}">${note[1]}</div>` : ''}
+<form class="panel" method="post" action="/vorschlagen"><label for="s">Adresse</label><input id="s" name="site" placeholder="beispiel.de" maxlength="253" autocapitalize="none" autocomplete="off" value="${esc(value)}" required>
+<button type="submit">Absenden</button></form><p class="back"><a href="/?hub=1">← Zurück</a></p></div>`, true);
+}
 
 /* ---------- Haupt-Seite (bubbletea.fans) ---------- */
 async function siteApp(req, res, url) {
@@ -196,10 +203,18 @@ async function siteApp(req, res, url) {
     if (!sameOrigin(req)) return send(res, 403, message(req, 'Abgelehnt'));
     if (p === '/login') {
       const r = await checkLogin(req, 'site');
-      if (r.error) return send(res, 401, loginPage(req, 'Anmelden', 'Melde dich mit deinem Zugang an.', r.error));
+      if (r.error) return send(res, 401, loginPage(req, 'Anmelden', LOGIN_TEXT, r.error));
       return startSession(req, res, 'site', r.userId);
     }
     if (p === '/logout') return endSession(req, res, 'site');
+    if (p === '/vorschlagen') {
+      const value = ((await readForm(req)).get('site') || '').trim().slice(0, 300);
+      const key = 'wish:' + clientIp(req);
+      if (limited(key, 5)) return send(res, 429, wishPage(req, value, 'limit'));
+      const state = proxy.requestSite(value);
+      if (state !== 'bad') addFail(key);
+      return send(res, 200, wishPage(req, state === 'bad' ? value : '', state));
+    }
     return send(res, 404, notFound(req));
   }
 
@@ -217,10 +232,11 @@ async function siteApp(req, res, url) {
     return send(res, 200, JSON.stringify(sess ? { loggedIn: true, name: sess.name } : { loggedIn: false }), 'application/json');
   }
   if (p === '/login') {
-    if (sess) return send(res, 200, page(req, 'Angemeldet', `<div class="box center">${content.bannerHtml(true)}<h1>Angemeldet</h1><p>Du bist als <b>${esc(sess.name)}</b> angemeldet und hast vollen Zugriff.</p>
+    if (sess) return send(res, 200, page(req, 'Angemeldet', `<div class="box center">${content.bannerHtml(true)}<h1>Angemeldet</h1><p>Du bist als <b>${esc(sess.name)}</b> angemeldet.</p>
 <div class="row"><a class="btn" href="/?hub=1">Zur Startseite</a><form method="post" action="/logout"><button class="ghost" type="submit">Abmelden</button></form></div></div>`));
     return send(res, 200, loginPage(req, 'Anmelden', LOGIN_TEXT));
   }
+  if (p === '/vorschlagen') return send(res, 200, wishPage(req, (url.searchParams.get('s') || '').slice(0, 253), ''));
   if (p === '/impressum') return send(res, 200, legalPage(req, 'Impressum'));
   if (p === '/agb') return send(res, 200, legalPage(req, 'AGB'));
   if (p === '/datenschutz') return send(res, 200, legalPage(req, 'Datenschutz'));

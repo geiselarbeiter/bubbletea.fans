@@ -35,6 +35,42 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     }
   }
 
+  /* ---------- Namen, technische Domains, weitere beliebte Seiten, Wünsche ---------- */
+  db.exec('CREATE TABLE IF NOT EXISTS site_requests (host TEXT PRIMARY KEY, n INTEGER NOT NULL, last INTEGER NOT NULL)');
+  const cols = db.prepare('PRAGMA table_info(wl_hosts)').all().map(c => c.name);
+  if (!cols.includes('label')) db.exec("ALTER TABLE wl_hosts ADD COLUMN label TEXT NOT NULL DEFAULT ''");
+  if (!cols.includes('hidden')) db.exec('ALTER TABLE wl_hosts ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
+  const once = (key, fn) => {
+    if (db.prepare('SELECT 1 AS x FROM settings WHERE k = ?').get(key)) return;
+    fn();
+    db.prepare("INSERT INTO settings (k, v) VALUES (?, '1')").run(key);
+  };
+  // technische Domains (Bilder, Videos, CDN) werden nicht als Vorschlag gezeigt
+  once('wl_mark_technical', () => {
+    const hide = db.prepare('UPDATE wl_hosts SET hidden = 1 WHERE pattern = ?');
+    for (const h of ['poki-gdn.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokv.com', 'byteoversea.com', 'ibytedtos.com', 'muscdn.com', 'ttwstatic.com', 'discordapp.com', 'discordapp.net', 'discord.gg', 'discord.media', 'discordcdn.com']) hide.run(h);
+  });
+  // "Name=domain" = wird vorgeschlagen, nur "domain" = technisch nötig
+  once('wl_popular_1', () => {
+    const MORE = {
+      'Videos & Musik': ['YouTube=youtube.com', 'youtu.be', 'googlevideo.com', 'ytimg.com', 'ggpht.com', 'Twitch=twitch.tv', 'ttvnw.net', 'jtvnw.net', 'Spotify=open.spotify.com', 'spotifycdn.com', 'scdn.co', 'SoundCloud=soundcloud.com', 'sndcdn.com'],
+      'Wissen & Lernen': ['Wikipedia=wikipedia.org', 'wikimedia.org', 'Duolingo=duolingo.com', 'Quizlet=quizlet.com', 'Kahoot=kahoot.it', 'kahoot.com', 'GeoGebra=geogebra.org', 'Scratch=scratch.mit.edu', 'DeepL=deepl.com', 'LEO Wörterbuch=leo.org', 'Khan Academy=khanacademy.org', 'WolframAlpha=wolframalpha.com', 'GitHub=github.com', 'githubassets.com', 'githubusercontent.com', 'Stack Overflow=stackoverflow.com', 'sstatic.net'],
+      'Mehr Spiele': ['Chess.com=chess.com', 'chesscomfiles.com', 'Lichess=lichess.org', 'GeoGuessr=geoguessr.com', 'GeoFS=geo-fs.com', 'Y8=y8.com', 'Miniclip=miniclip.com', 'Coolmath Games=coolmathgames.com', 'Newgrounds=newgrounds.com', 'ngfiles.com', 'itch.io=itch.io', 'itch.zone', 'Krunker=krunker.io', 'Slither.io=slither.io', 'Agar.io=agar.io', 'Skribbl=skribbl.io', 'Gartic Phone=garticphone.com', 'Shell Shockers=shellshock.io', 'Bloxd.io=bloxd.io', '1v1.LOL=1v1.lol'],
+      'Social & Stöbern': ['Reddit=reddit.com', 'redd.it', 'redditstatic.com', 'redditmedia.com', 'Pinterest=pinterest.com', 'pinimg.com']
+    };
+    const group = db.prepare('INSERT OR IGNORE INTO wl_groups (name) VALUES (?)');
+    const gid = db.prepare('SELECT id FROM wl_groups WHERE name = ?');
+    const exists = db.prepare('SELECT 1 AS x FROM wl_hosts WHERE pattern = ?');
+    const add = db.prepare('INSERT INTO wl_hosts (group_id, pattern, label, hidden) VALUES (?,?,?,?)');
+    for (const [name, list] of Object.entries(MORE)) {
+      group.run(name);
+      for (const entry of list) {
+        const [label, host] = entry.includes('=') ? entry.split('=') : ['', entry];
+        if (!exists.get(host)) add.run(gid.get(name).id, host, label, label ? 0 : 1);
+      }
+    }
+  });
+
   /* ---------- Regeln (im Speicher) ---------- */
   let WL = [], BL = [], GUEST = true;
   function loadPolicy() {
@@ -65,14 +101,11 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 
   /* ---------- Sperrseite ---------- */
   function blockedPage(host, v, cookie) {
-    const msg = v === 'blocklist' ? 'Diese Seite ist gesperrt.'
-      : v === 'guests_off' ? 'Der Gast-Zugang ist im Moment ausgeschaltet. Bitte melde dich an.'
-      : v === 'bad' ? 'Ungültige Adresse.'
-      : 'Diese Seite ist ohne Zugang nicht freigeschaltet.';
-    const login = (v === 'guest' || v === 'guests_off') ? '<a class="btn ghost" href="/login">Mit Zugang anmelden</a>' : '';
+    const msg = v === 'bad' ? 'Ungültige Adresse.' : 'Diese Seite ist hier nicht verfügbar.';
+    const wish = v === 'guest' ? `<a class="btn ghost" href="/vorschlagen?s=${encodeURIComponent(host)}">Seite vorschlagen</a>` : '';
     return theme.sitePage({
       title: 'Nicht verfügbar', noindex: true, cookie,
-      body: `<div class="box center"><h1>Nicht verfügbar</h1><p><code>${esc(host || '?')}</code></p><p style="margin-top:12px">${msg}</p><div class="row"><a class="btn" href="/?hub=1">Zur Startseite</a>${login}</div></div>`
+      body: `<div class="box center"><h1>Nicht verfügbar</h1><p><code>${esc(host || '?')}</code></p><p style="margin-top:12px">${msg}</p><div class="row"><a class="btn" href="/?hub=1">Zur Startseite</a>${wish}</div></div>`
     });
   }
   function deny(req, res, host, v) {
@@ -126,7 +159,7 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
   if (!core) throw new Error('proxy-core.js hat keinen http-Server erzeugt (http.createServer nicht gefunden).');
 
   /* ---------- Anfragen ---------- */
-  const OWN = new Set(['/', '/login', '/logout', '/api/me', '/impressum', '/agb', '/datenschutz']);
+  const OWN = new Set(['/', '/login', '/logout', '/api/me', '/impressum', '/agb', '/datenschutz', '/vorschlagen']);
   const PROXY_RE = /^\/p\/(https?)\/([^/?#]+)/;
   const hostOf = (proto, part) => { try { return new URL(proto + '://' + part).hostname.toLowerCase(); } catch { return ''; } };
 
@@ -192,17 +225,46 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
   function guestAllowed(u) {
     try { return verdict(new URL(u).hostname, false) === 'ok'; } catch { return false; }
   }
-  const guestSuggestions = () => content.suggestions().filter(s => guestAllowed(s.url)).map(s => ({ name: s.name, url: s.url, category: s.category, host: new URL(s.url).hostname.replace(/^www\./, '') }));
+  // gepflegte Einträge plus automatisch jede freigegebene Domain, für die es noch keinen Eintrag gibt
+  const bare = h => h.replace(/^www\./, '');
+  const nameOf = host => { const p = host.split('.'); const n = p.length > 1 ? p[p.length - 2] : p[0]; return n.charAt(0).toUpperCase() + n.slice(1); };
+  function guestSuggestions() {
+    const list = content.suggestions().filter(s => guestAllowed(s.url)).map(s => ({ name: s.name, url: s.url, category: s.category, host: bare(new URL(s.url).hostname) }));
+    const have = new Set(list.map(i => i.host));
+    const rows = db.prepare('SELECT h.pattern, h.label, g.name AS category FROM wl_hosts h JOIN wl_groups g ON g.id = h.group_id WHERE g.enabled = 1 AND h.hidden = 0 ORDER BY g.name, h.id').all();
+    for (const r of rows) {
+      const host = bare(r.pattern), url = 'https://' + r.pattern + '/';
+      if (have.has(host) || !guestAllowed(url)) continue;
+      have.add(host);
+      list.push({ name: r.label || nameOf(host), url, category: r.category, host });
+    }
+    return list;
+  }
+
+  /* ---------- Seitenwünsche ---------- */
+  // speichert nur die Domain und wie oft sie gewünscht wurde
+  function requestSite(raw) {
+    const host = cleanPat(raw);
+    if (!host) return 'bad';
+    const h = bare(host);
+    if (match(h, BL)) return 'ok';
+    if (match(h, WL)) return 'known';
+    if (!db.prepare('SELECT 1 AS x FROM site_requests WHERE host = ?').get(h) && db.prepare('SELECT COUNT(*) AS c FROM site_requests').get().c >= 300) return 'ok';
+    db.prepare('INSERT INTO site_requests (host, n, last) VALUES (?, 1, ?) ON CONFLICT(host) DO UPDATE SET n = n + 1, last = excluded.last').run(h, Date.now());
+    return 'ok';
+  }
 
   /* ---------- Regeln fürs Admin-Panel ---------- */
   const rules = {
     guestsOn: () => GUEST,
     guestAllowed,
     groups() {
-      const hosts = db.prepare('SELECT id, pattern FROM wl_hosts WHERE group_id = ? ORDER BY pattern');
+      const hosts = db.prepare('SELECT id, pattern, hidden FROM wl_hosts WHERE group_id = ? ORDER BY pattern');
       return db.prepare('SELECT id, name, enabled FROM wl_groups ORDER BY name').all().map(g => ({ ...g, hosts: hosts.all(g.id) }));
     },
-    blocklist: () => db.prepare('SELECT id, pattern FROM blocklist ORDER BY pattern').all()
+    blocklist: () => db.prepare('SELECT id, pattern FROM blocklist ORDER BY pattern').all(),
+    requests: () => db.prepare('SELECT host, n, last FROM site_requests ORDER BY n DESC, last DESC').all(),
+    visibleSuggestions: guestSuggestions
   };
   const PAT_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
   function cleanPat(s) {
@@ -236,8 +298,7 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       case '/wl/host/add': {
         const pat = cleanPat(f.get('pattern'));
         if (!pat || !group()) return 'wl_bad';
-        db.prepare('INSERT OR IGNORE INTO wl_hosts (group_id, pattern) VALUES (?, ?)').run(id, pat);
-        if (f.get('suggest') === 'yes') content.addSuggestion(pat, 'https://' + pat + '/', db.prepare('SELECT name FROM wl_groups WHERE id = ?').get(id).name);
+        db.prepare('INSERT OR IGNORE INTO wl_hosts (group_id, pattern, hidden) VALUES (?, ?, ?)').run(id, pat, f.get('technical') === 'yes' ? 1 : 0);
         return mut('wl_ok');
       }
       case '/wl/host/remove':
@@ -257,10 +318,20 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       case '/seen/allow': {
         const pat = cleanPat(f.get('host'));
         if (!pat || !group()) return 'wl_bad';
-        db.prepare('INSERT OR IGNORE INTO wl_hosts (group_id, pattern) VALUES (?, ?)').run(id, pat);
+        db.prepare('INSERT OR IGNORE INTO wl_hosts (group_id, pattern, hidden) VALUES (?, ?, 1)').run(id, pat); // meist CDN-Domains
         db.prepare("DELETE FROM blocked_hosts WHERE host = ? OR substr(host, -(length(?) + 1)) = '.' || ?").run(pat, pat, pat);
         return mut('wl_ok');
       }
+      case '/req/allow': {
+        const pat = cleanPat(f.get('host'));
+        if (!pat || !group()) return 'wl_bad';
+        db.prepare('INSERT OR IGNORE INTO wl_hosts (group_id, pattern) VALUES (?, ?)').run(id, pat);
+        db.prepare('DELETE FROM site_requests WHERE host = ?').run(pat);
+        return mut('wl_ok');
+      }
+      case '/req/remove':
+        db.prepare('DELETE FROM site_requests WHERE host = ?').run(String(f.get('host') || ''));
+        return 'removed';
       case '/seen/clear':
         db.prepare('DELETE FROM blocked_hosts').run();
         return 'wl_ok';
@@ -271,11 +342,10 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 
   // Gäste bekommen statt der freien Suchleiste eine Auswahl freigegebener Seiten (Enter tut dort nichts)
   function guestSearch() {
-    if (!GUEST) return '<div class="gs"><p class="gs-note">Der Gast-Zugang ist im Moment ausgeschaltet. <a href="/login">Anmelden</a></p></div>';
+    if (!GUEST) return '<div class="gs"><p class="gs-note">Die Suche ist gerade nicht verfügbar.</p></div>';
     const items = guestSuggestions().map(i => `<a class="gs-item" href="/go?q=${encodeURIComponent(i.url)}" data-s="${esc((i.name + ' ' + i.host + ' ' + i.category).toLowerCase())}"><i>${esc(i.name.charAt(0).toUpperCase())}</i><span><b>${esc(i.name)}</b><small>${esc(i.host)}</small></span></a>`).join('');
     return `<div class="gs" id="gs"><input class="search" id="gq" type="text" placeholder="Seite suchen und auswählen" autocomplete="off" spellcheck="false" autocapitalize="none" aria-controls="gl" aria-expanded="false">
-<div class="gs-list" id="gl" hidden>${items}<p class="gs-empty" id="ge" hidden>Keine freigegebene Seite gefunden.</p></div>
-<p class="gs-note">Als Gast wählst du eine Seite aus den Vorschlägen. <a href="/login">Anmelden</a> für die freie Suche.</p></div>`;
+<div class="gs-list" id="gl" hidden>${items}<p class="gs-empty" id="ge" hidden>Nichts gefunden. <a href="/vorschlagen">Seite vorschlagen</a></p></div></div>`;
   }
 
   // Startseite: passende Suchleiste, Verlauf ("Zuletzt besucht") und Banner einsetzen
@@ -294,5 +364,5 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     return html.replace('<!--BANNER-->', () => (banner ? `<div class="banners">${banner}</div>` : '')).replace('<!--HISTORY-->', () => hist);
   }
 
-  return { wants: (req, url) => !OWN.has(url.pathname), handle, upgrade, tune, rules, adminPost, decorateIndex };
+  return { wants: (req, url) => !OWN.has(url.pathname), handle, upgrade, tune, rules, adminPost, decorateIndex, requestSite };
 };
