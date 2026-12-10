@@ -81,12 +81,16 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
   }
   loadPolicy();
   const match = (host, list) => list.some(p => host === p || host.endsWith('.' + p));
-  function verdict(host, loggedIn) {
+  // Erlaubt- und Sperrliste gelten nur für das, was ein Nutzer selbst aufruft (Adressleiste, Link, Weiterleitung im Hauptfenster).
+  // Was eine geöffnete Seite nachlädt (CDN, Skripte, Bilder, Frames, API, WebSocket), wird nicht dagegen geprüft (nav = false).
+  // Der Schalter "Gast-Zugang aus" gilt weiterhin für alles.
+  function verdict(host, loggedIn, nav = true) {
     host = String(host || '').toLowerCase().replace(/\.$/, '');
     if (!host) return 'bad';
-    if (match(host, BL)) return 'blocklist';
+    if (nav && match(host, BL)) return 'blocklist';
     if (loggedIn) return 'ok';
     if (!GUEST) return 'guests_off';
+    if (!nav) return 'ok';
     return match(host, WL) ? 'ok' : 'guest';
   }
   function noteBlocked(host) {
@@ -133,13 +137,13 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     if (!ctx) return realFetch.call(undefined, input, init);
     let host = '';
     try { host = new URL(typeof input === 'string' || input instanceof URL ? input : input.url).hostname; } catch {}
-    const v = verdict(host, ctx.loggedIn);
+    const v = verdict(host, ctx.loggedIn, ctx.nav);
     if (v !== 'ok') return blockedResponse(input, host.toLowerCase(), v, ctx.cookie);
     const r = await realFetch.call(undefined, input, init);
     try {
       const h2 = new URL(r.url).hostname;
       if (h2 && h2 !== host) {
-        const v2 = verdict(h2, ctx.loggedIn);
+        const v2 = verdict(h2, ctx.loggedIn, ctx.nav);
         if (v2 !== 'ok') { try { if (r.body) r.body.cancel(); } catch {} return blockedResponse(input, h2.toLowerCase(), v2, ctx.cookie); }
       }
     } catch {}
@@ -180,7 +184,10 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     res.writeHead(302, { Location: '/p/' + u.protocol.slice(0, -1) + '/' + u.host + u.pathname + u.search + u.hash, 'Cache-Control': 'no-store' });
     res.end();
   }
-  const ctxOf = req => { const s = getSession(req, 'site'); return { loggedIn: !!s, admin: !!s && s.role === 'admin', cookie: req.headers.cookie }; };
+  // Nutzer-Navigation = oberstes Fenster (Sec-Fetch-Dest: document). Frames, Skripte, Bilder, fetch/XHR und WebSockets sind Seiten-Abrufe.
+  // Fehlt der Header (alte Browser, einfache Clients), wird vorsichtshalber wie eine Nutzer-Navigation geprüft.
+  const isUserNav = req => { const d = req.headers['sec-fetch-dest']; return !d || d === 'document'; };
+  const ctxOf = req => { const s = getSession(req, 'site'); return { loggedIn: !!s, admin: !!s && s.role === 'admin', cookie: req.headers.cookie, nav: isUserNav(req) }; };
 
   async function handle(req, res, url) {
     const p = url.pathname;
@@ -190,7 +197,7 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     const m = PROXY_RE.exec(p);
     if (m) {
       const host = hostOf(m[1], m[2]);
-      const v = verdict(host, ctx.loggedIn);
+      const v = verdict(host, ctx.loggedIn, ctx.nav);
       if (v !== 'ok') return deny(req, res, host, v);
     }
     // Angaben für die Menüleiste, die der Kern in geöffnete Seiten einsetzt
@@ -206,7 +213,7 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
       const ctx = ctxOf(req);
       let host = '';
       try { host = new URL(url.searchParams.get('url') || '').hostname.toLowerCase(); } catch {}
-      const v = verdict(host, ctx.loggedIn);
+      const v = verdict(host, ctx.loggedIn, ctx.nav);
       if (v !== 'ok') {
         if (v === 'guest') noteBlocked(host);
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
@@ -228,8 +235,14 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
   // gepflegte Einträge plus automatisch jede freigegebene Domain, für die es noch keinen Eintrag gibt
   const bare = h => h.replace(/^www\./, '');
   const nameOf = host => { const p = host.split('.'); const n = p.length > 1 ? p[p.length - 2] : p[0]; return n.charAt(0).toUpperCase() + n.slice(1); };
+  // Pro Seite (Host) gibt es nur einen Vorschlag: den mit dem kürzesten Pfad, also die Startseite.
+  // Weitere Einträge derselben Seite (z. B. je Spielekategorie) bleiben gespeichert, werden aber nicht angezeigt.
+  const pathWeight = u => { try { const x = new URL(u); return (x.pathname + x.search).replace(/\/+$/, '').length; } catch { return Infinity; } };
   function guestSuggestions() {
-    const list = content.suggestions().filter(s => guestAllowed(s.url)).map(s => ({ name: s.name, url: s.url, category: s.category, host: bare(new URL(s.url).hostname) }));
+    const all = content.suggestions().filter(s => guestAllowed(s.url)).map(s => ({ name: s.name, url: s.url, category: s.category, host: bare(new URL(s.url).hostname) }));
+    const best = new Map();
+    for (const s of all) { const cur = best.get(s.host); if (!cur || pathWeight(s.url) < pathWeight(cur.url)) best.set(s.host, s); }
+    const list = all.filter(s => best.get(s.host) === s);
     const have = new Set(list.map(i => i.host));
     const rows = db.prepare('SELECT h.pattern, h.label, g.name AS category FROM wl_hosts h JOIN wl_groups g ON g.id = h.group_id WHERE g.enabled = 1 AND h.hidden = 0 ORDER BY g.name, h.id').all();
     for (const r of rows) {
