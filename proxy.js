@@ -318,6 +318,11 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
         if (!Number.isFinite(id)) return 'wl_bad';
         db.prepare('DELETE FROM wl_hosts WHERE id = ?').run(id);
         return mut('wl_ok');
+      case '/wl/host/show':
+        // "technisch" nachträglich entfernen: die Domain erscheint dann auch bei den Vorschlägen
+        if (!Number.isFinite(id)) return 'wl_bad';
+        db.prepare('UPDATE wl_hosts SET hidden = 0 WHERE id = ?').run(id);
+        return mut('wl_ok');
       case '/bl/add': {
         const pat = cleanPat(f.get('pattern'));
         if (!pat) return 'wl_bad';

@@ -594,6 +594,7 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
   });
 
   // --- document.cookie: Cookies der Seite mit dem Proxy abgleichen ---
+  var ckSent = 0;
   var CK = {}, ckT = Date.now(), XOPEN = XMLHttpRequest.prototype.open;
   function ckParse(s) {
     var o = {};
@@ -632,8 +633,21 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
             if (gone) delete CK[name]; else CK[name] = val;
             ckT = Date.now();
             ckGen++;
-            if (RAWFETCH) {
-              RAWFETCH("/__cookie", { method: "POST", body: JSON.stringify({ u: B, c: v }), keepalive: true, credentials: "same-origin", headers: { "content-type": "text/plain" } }).catch(function () {});
+            var data = JSON.stringify({ u: B, c: v }), sent = false;
+            // Kurz nach dem Laden sofort (synchron) übertragen: Prüfseiten setzen ein Cookie und laden direkt neu.
+            // Später und ab dem 21. Mal asynchron, damit Spiele nicht ruckeln.
+            if (ckSent < 20 && performance.now() < 10000) {
+              try {
+                var x = new XMLHttpRequest();
+                XOPEN.call(x, "POST", "/__cookie", false);
+                x.setRequestHeader("content-type", "text/plain");
+                ckSent++;
+                x.send(data);
+                sent = true;
+              } catch (e2) {}
+            }
+            if (!sent && RAWFETCH) {
+              RAWFETCH("/__cookie", { method: "POST", body: data, keepalive: true, credentials: "same-origin", headers: { "content-type": "text/plain" } }).catch(function () {});
             }
           } catch (e) {}
         },
@@ -1564,7 +1578,15 @@ setTimeout(function(){p("(10 s um)")},10000);
       const j = JSON.parse((await readBody(req, 8192)).toString());
       const t = new URL(j.u);
       if (/^https?:$/.test(t.protocol) && typeof j.c === "string" && j.c.length < 4096) {
-        storeCookies(getSession(cookies.hhh_sid), t.hostname, [j.c], true);
+        // Seiten berechnen die Cookie-Domain oft aus location.hostname, also aus der Proxy-Adresse (".bubbletea.fans").
+        // Ohne Korrektur würde das Cookie verworfen und Prüfseiten (z. B. Temu) laden endlos neu.
+        const ph = String(req.headers.host || "").split(":")[0].toLowerCase();
+        const c = j.c.replace(/(;\s*domain\s*=\s*)\.?([^;\s]*)/gi, (m, pre, d) => {
+          d = d.toLowerCase();
+          const isProxy = ph && (d === ph || ph.endsWith("." + d) || d.endsWith("." + ph));
+          return isProxy ? pre + t.hostname.replace(/^www\./, "") : m;
+        });
+        storeCookies(getSession(cookies.hhh_sid), t.hostname, [c], true);
       }
     } catch {}
     res.writeHead(204, { "cache-control": "no-store" });
