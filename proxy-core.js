@@ -1,4 +1,6 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v18: AdSense-Skript wird durch eine leere Attrappe ersetzt (blockiert der Browser es, laden manche Seiten endlos neu).
+// Neu in v17: Seiten sehen ihre integrity-Werte wieder (sonst "script integrity changed"); blob:/data:-Skripte werden wie gewohnt geprüft.
 // Neu in v16: Cookiebot-Ersatz (consent.cookiebot.com/uc.js wird durch eine Attrappe ersetzt: kein Banner über der Seite, nur notwendige Cookies).
 // Neu in v15: Diagnose-Seite /__dbg?u=<Adresse>: ruft eine Adresse wie der Proxy ab und zeigt Anfrage, Antwort (inkl. Umleitung) und Inhaltsanfang.
 // Neu in v14: Skripte/Stylesheets mit falschem Dateityp laden wieder (kein nosniff mehr, Typ nach Endung korrigiert), genauere Ladefehler-Diagnose.
@@ -282,6 +284,11 @@ function cookiebotStub() {
 }
 const COOKIEBOT_STUB = "(" + cookiebotStub.toString() + ")();\n";
 const COOKIEBOT_HOSTS = /^consent\.cookiebot\.(com|eu)$/i;
+// AdSense (adsbygoogle.js): auf der Proxy-Domain gibt es ohnehin keine Anzeigen, und wenn der Browser das Skript blockiert,
+// reagieren manche Seiten mit Absturz oder Neuladen. Darum zeigt die Adresse auf eine leere Attrappe unter neutralem Namen.
+const NOADS_PATH = "/__leer.js";
+const NOADS_STUB = "(function(){var a=window.adsbygoogle=window.adsbygoogle||[];a.loaded=true;a.push=function(){return 0};})();\n";
+const NOADS_ATTR_RE = /(\ssrc\s*=\s*)"\/p\/https?\/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js[^"]*"/gi;
 const locFix = (host, cfg) => (cfg.fix === "off" ? false : cfg.fix === "all" ? true : FIX_HOSTS.test(host));
 const LOC_RE = /(?<![\w$.])(?:(?:window|self|globalThis|document)\s*\.\s*)?location\s*\.\s*(hostname|host|origin)\b(?!\s*(?:=(?!=)|\+=))/g;
 const HREF_RE = /(?<![\w$.])(?:(?:window|self|globalThis|document)\s*\.\s*)?location\s*\.\s*href\b/g;
@@ -519,6 +526,8 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
       if (u == null) return u;
       u = String(u).trim();
       if (!u || /^(data:|blob:|javascript:|mailto:|tel:|about:|#)/i.test(u)) return u;
+      if (u === "/__leer.js") return u;
+      if (/(^|\/)pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js/i.test(u)) return "/__leer.js";
       if (PROXIED.test(u)) return u;
       if (/^https?:\/\//i.test(u)) {
         var x = new URL(u);
@@ -857,13 +866,17 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
   } catch (e) {}
 
   var osa = Element.prototype.setAttribute;
+  var osga = Element.prototype.getAttribute; // unverändertes getAttribute
   var URL_ATTRS = { src: 1, href: 1, poster: 1, action: 1, formaction: 1, "data-src": 1, "data-original": 1, "data-lazy-src": 1 };
   Element.prototype.setAttribute = function (n, v) {
     var l = String(n).toLowerCase();
-    if (l === "integrity" || l === "nonce") return;
+    if (l === "nonce") return;
+    if (l === "integrity") { if (this.tagName === "SCRIPT" || this.tagName === "LINK") this.integrity = v; return; }
     if (URL_ATTRS[l]) v = px(v);
     else if (l === "srcset" || l === "data-srcset") v = pxSrcset(v);
-    return osa.call(this, n, v);
+    var res = osa.call(this, n, v);
+    if (l === "src" || l === "href") reInt(this);
+    return res;
   };
   [
     [HTMLImageElement, "src"], [HTMLScriptElement, "src"], [HTMLLinkElement, "href"],
@@ -874,21 +887,35 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
     if (!d || !d.set) return;
     Object.defineProperty(p[0].prototype, p[1], {
       get: d.get,
-      set: function (v) { d.set.call(this, px(v)); },
+      set: function (v) { d.set.call(this, px(v)); reInt(this); },
       configurable: true,
       enumerable: d.enumerable,
     });
   });
-  // SRI abschalten: der Proxy verändert Skripte, daher passt der Hash nie (z. B. Temu "integrity not match")
+  // SRI: für Dateien über den Proxy abschalten (er verändert sie, daher passt der Hash nie, z. B. Temu "integrity not match").
+  // Die Seite sieht ihren Wert aber weiterhin (manche prüfen das und melden sonst "script integrity changed"),
+  // und für blob:/data:-Skripte, die der Proxy nicht anfasst, prüft der Browser wie gewohnt.
+  var LOCAL = /^(blob|data):/i;
+  var intSet = {};
   [HTMLScriptElement, HTMLLinkElement].forEach(function (C) {
     try {
+      var d = Object.getOwnPropertyDescriptor(C.prototype, "integrity");
+      intSet[C.name] = function (el) {
+        var u = osga.call(el, el.tagName === "LINK" ? "href" : "src") || "";
+        if (d && d.set) d.set.call(el, LOCAL.test(u) ? el.__hhhInt || "" : "");
+      };
       Object.defineProperty(C.prototype, "integrity", {
         get: function () { return this.__hhhInt || ""; },
-        set: function (v) { this.__hhhInt = String(v); },
+        set: function (v) { this.__hhhInt = String(v); intSet[C.name](this); },
         configurable: true,
       });
     } catch (e) {}
   });
+  function reInt(el) {
+    if (el.__hhhInt === undefined) return;
+    var f = el.tagName === "SCRIPT" ? intSet.HTMLScriptElement : el.tagName === "LINK" ? intSet.HTMLLinkElement : null;
+    if (f) f(el);
+  }
   // Werbe-SDKs (Google IMA) prüfen, ob ihr Skript von einer Google-Adresse kommt: also die echte Adresse zeigen
   try {
     var ssd = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "src");
@@ -901,6 +928,7 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
     var oga = Element.prototype.getAttribute;
     Element.prototype.getAttribute = function (n) {
       var v = oga.apply(this, arguments);
+      try { if (String(n).toLowerCase() === "integrity" && this.__hhhInt !== undefined) return this.__hhhInt; } catch (e) {}
       try { if (v && this.tagName === "SCRIPT" && String(n).toLowerCase() === "src") { var r = unpx(v); if (r) return r; } } catch (e) {}
       return v;
     };
@@ -1275,6 +1303,7 @@ function rewriteHtml(html, base, topLevel, ck, o) {
     (m, pre, v) => pre + (toProxy(v, base) || v)
   );
   html = rewriteCss(html, base);
+  html = html.replace(NOADS_ATTR_RE, (m, pre) => `${pre}"${NOADS_PATH}"`);
 
   const j = JSON.stringify(base).replace(/</g, "\\u003c");
   const ckJ = JSON.stringify(ck || "").replace(/</g, "\\u003c");
@@ -1615,6 +1644,11 @@ setTimeout(function(){p("(10 s um)")},10000);
     } catch {}
     res.writeHead(204, { "cache-control": "no-store" });
     return res.end();
+  }
+
+  if (reqUrl.pathname === NOADS_PATH) {
+    res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" });
+    return res.end(NOADS_STUB);
   }
 
   const m = PROXY_PATH_RE.exec(req.url);
