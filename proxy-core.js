@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v18: AdSense-Skript wird durch eine leere Attrappe ersetzt (blockiert der Browser es, laden manche Seiten endlos neu).
 // Neu in v17: Seiten sehen ihre integrity-Werte wieder (sonst "script integrity changed"); blob:/data:-Skripte werden wie gewohnt geprüft.
 // Neu in v16: Cookiebot-Ersatz (consent.cookiebot.com/uc.js wird durch eine Attrappe ersetzt: kein Banner über der Seite, nur notwendige Cookies).
 // Neu in v15: Diagnose-Seite /__dbg?u=<Adresse>: ruft eine Adresse wie der Proxy ab und zeigt Anfrage, Antwort (inkl. Umleitung) und Inhaltsanfang.
@@ -283,6 +284,11 @@ function cookiebotStub() {
 }
 const COOKIEBOT_STUB = "(" + cookiebotStub.toString() + ")();\n";
 const COOKIEBOT_HOSTS = /^consent\.cookiebot\.(com|eu)$/i;
+// AdSense (adsbygoogle.js): auf der Proxy-Domain gibt es ohnehin keine Anzeigen, und wenn der Browser das Skript blockiert,
+// reagieren manche Seiten mit Absturz oder Neuladen. Darum zeigt die Adresse auf eine leere Attrappe unter neutralem Namen.
+const NOADS_PATH = "/__leer.js";
+const NOADS_STUB = "(function(){var a=window.adsbygoogle=window.adsbygoogle||[];a.loaded=true;a.push=function(){return 0};})();\n";
+const NOADS_ATTR_RE = /(\ssrc\s*=\s*)"\/p\/https?\/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js[^"]*"/gi;
 const locFix = (host, cfg) => (cfg.fix === "off" ? false : cfg.fix === "all" ? true : FIX_HOSTS.test(host));
 const LOC_RE = /(?<![\w$.])(?:(?:window|self|globalThis|document)\s*\.\s*)?location\s*\.\s*(hostname|host|origin)\b(?!\s*(?:=(?!=)|\+=))/g;
 const HREF_RE = /(?<![\w$.])(?:(?:window|self|globalThis|document)\s*\.\s*)?location\s*\.\s*href\b/g;
@@ -520,6 +526,8 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
       if (u == null) return u;
       u = String(u).trim();
       if (!u || /^(data:|blob:|javascript:|mailto:|tel:|about:|#)/i.test(u)) return u;
+      if (u === "/__leer.js") return u;
+      if (/(^|\/)pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js/i.test(u)) return "/__leer.js";
       if (PROXIED.test(u)) return u;
       if (/^https?:\/\//i.test(u)) {
         var x = new URL(u);
@@ -1295,6 +1303,7 @@ function rewriteHtml(html, base, topLevel, ck, o) {
     (m, pre, v) => pre + (toProxy(v, base) || v)
   );
   html = rewriteCss(html, base);
+  html = html.replace(NOADS_ATTR_RE, (m, pre) => `${pre}"${NOADS_PATH}"`);
 
   const j = JSON.stringify(base).replace(/</g, "\\u003c");
   const ckJ = JSON.stringify(ck || "").replace(/</g, "\\u003c");
@@ -1635,6 +1644,11 @@ setTimeout(function(){p("(10 s um)")},10000);
     } catch {}
     res.writeHead(204, { "cache-control": "no-store" });
     return res.end();
+  }
+
+  if (reqUrl.pathname === NOADS_PATH) {
+    res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" });
+    return res.end(NOADS_STUB);
   }
 
   const m = PROXY_PATH_RE.exec(req.url);
