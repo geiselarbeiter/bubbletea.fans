@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v19: dirtbound.fr bekommt die Adress-Tarnung (lud sonst endlos neu).
 // Neu in v18: AdSense-Skript wird durch eine leere Attrappe ersetzt (blockiert der Browser es, laden manche Seiten endlos neu).
 // Neu in v17: Seiten sehen ihre integrity-Werte wieder (sonst "script integrity changed"); blob:/data:-Skripte werden wie gewohnt geprüft.
 // Neu in v16: Cookiebot-Ersatz (consent.cookiebot.com/uc.js wird durch eine Attrappe ersetzt: kein Banner über der Seite, nur notwendige Cookies).
@@ -201,7 +202,7 @@ const SEARCH = {
 // Einstellungen aus dem Cookie hhh_cfg (setzt das Einstellungsmenü); nur bekannte Werte werden übernommen
 // Adress-Tarnung: Skripte bestimmter Seiten sehen location.hostname/host/origin/href der ECHTEN Seite statt der Proxy-Adresse
 // (Spiele prüfen oft "läuft das auf crazygames.com?"). Einstellung fix: "games" (Standard), "all", "off".
-const FIX_HOSTS = /(^|\.)(crazygames\.com|poki\.com|poki-gdn\.com|gamedistribution\.com|y8\.com|kongregate\.com|armorgames\.com|miniclip\.com|newgrounds\.com|ngfiles\.com|itch\.io|itch\.zone|gamemonetize\.com|coolmathgames\.com|silvergames\.com|kiz10\.com|addictinggames\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net)$/i;
+const FIX_HOSTS = /(^|\.)(crazygames\.com|poki\.com|poki-gdn\.com|gamedistribution\.com|y8\.com|kongregate\.com|armorgames\.com|miniclip\.com|newgrounds\.com|ngfiles\.com|itch\.io|itch\.zone|gamemonetize\.com|coolmathgames\.com|silvergames\.com|kiz10\.com|addictinggames\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|dirtbound\.fr)$/i;
 // Streaming-Dienste (GeForce NOW) laufen über WebRTC: dort wird es automatisch erlaubt, überall sonst bleibt es aus (Einstellung "WebRTC erlauben" gilt für alle Seiten).
 const RTC_HOSTS = /(^|\.)(geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn)$/i;
 // CrazyGames-SDK v3 funktioniert laut CrazyGames nur auf crazygames.com/localhost (sonst "disabled", jeder Aufruf wirft einen Fehler).
