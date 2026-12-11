@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v16: Cookiebot-Ersatz (consent.cookiebot.com/uc.js wird durch eine Attrappe ersetzt: kein Banner über der Seite, nur notwendige Cookies).
 // Neu in v15: Diagnose-Seite /__dbg?u=<Adresse>: ruft eine Adresse wie der Proxy ab und zeigt Anfrage, Antwort (inkl. Umleitung) und Inhaltsanfang.
 // Neu in v14: Skripte/Stylesheets mit falschem Dateityp laden wieder (kein nosniff mehr, Typ nach Endung korrigiert), genauere Ladefehler-Diagnose.
 // Neu in v13: Logins (OAuth) über den Proxy: redirect_uri wird auf die echte Adresse umgeschrieben, JS-Weiterleitungen (location.href = ...) bleiben im Proxy.
@@ -258,6 +259,29 @@ function cgStub() {
   window.CrazyGames.SDK = SDK;
 }
 const CG_STUB = "(" + cgStub.toString() + ")();\n";
+// Cookiebot-Ersatz: Das echte Banner läuft auf der Proxy-Domain nicht richtig und legt sich über die Seite.
+// Die Attrappe zeigt nichts an und meldet der Seite "nur notwendige Cookies" (Statistik und Marketing abgelehnt).
+function cookiebotStub() {
+  if (window.Cookiebot) return;
+  var noop = function () {};
+  var C = {
+    consent: { necessary: true, preferences: false, statistics: false, marketing: false, method: "explicit", stamp: "-1" },
+    consented: false, declined: true, hasResponse: true, doNotTrack: true,
+    show: noop, hide: noop, renew: noop, withdraw: noop, runScripts: noop, getScript: noop, submitCustomConsent: noop,
+  };
+  window.Cookiebot = window.CookieConsent = C;
+  var fire = function () {
+    ["ConsentReady", "Load", "Decline"].forEach(function (n) {
+      try { window.dispatchEvent(new Event("CookiebotOn" + n)); } catch (e) {}
+      try { var f = window["CookiebotCallback_On" + n]; if (typeof f === "function") f(); } catch (e) {}
+    });
+  };
+  // erst nach den Skripten der Seite melden, damit deren Listener schon angemeldet sind
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fire);
+  else setTimeout(fire, 0);
+}
+const COOKIEBOT_STUB = "(" + cookiebotStub.toString() + ")();\n";
+const COOKIEBOT_HOSTS = /^consent\.cookiebot\.(com|eu)$/i;
 const locFix = (host, cfg) => (cfg.fix === "off" ? false : cfg.fix === "all" ? true : FIX_HOSTS.test(host));
 const LOC_RE = /(?<![\w$.])(?:(?:window|self|globalThis|document)\s*\.\s*)?location\s*\.\s*(hostname|host|origin)\b(?!\s*(?:=(?!=)|\+=))/g;
 const HREF_RE = /(?<![\w$.])(?:(?:window|self|globalThis|document)\s*\.\s*)?location\s*\.\s*href\b/g;
@@ -1658,6 +1682,10 @@ setTimeout(function(){p("(10 s um)")},10000);
     if (cfg.sdk !== false && target.hostname === "sdk.crazygames.com" && /crazygames-sdk-v3(\.min)?\.js$/.test(target.pathname)) {
       res.writeHead(200, withCookies({ "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" }));
       return res.end(CG_STUB);
+    }
+    if (cfg.sdk !== false && COOKIEBOT_HOSTS.test(target.hostname) && /\/(uc|cc)\.js$/.test(target.pathname)) {
+      res.writeHead(200, withCookies({ "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" }));
+      return res.end(/\/uc\.js$/.test(target.pathname) ? COOKIEBOT_STUB : "");
     }
     await assertPublicHost(target.hostname);
 
