@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v20: fetch/XHR zu fremden Hosts schicken wie im echten Browser Origin + Sec-Fetch-* mit (agar.io lehnte GETs ohne Origin mit 403 ab).
 // Neu in v19: dirtbound.fr bekommt die Adress-Tarnung (lud sonst endlos neu).
 // Neu in v18: AdSense-Skript wird durch eine leere Attrappe ersetzt (blockiert der Browser es, laden manche Seiten endlos neu).
 // Neu in v17: Seiten sehen ihre integrity-Werte wieder (sonst "script integrity changed"); blob:/data:-Skripte werden wie gewohnt geprüft.
@@ -1746,6 +1747,19 @@ setTimeout(function(){p("(10 s um)")},10000);
     if (req.headers.range) headers.range = req.headers.range;
     if (req.headers.origin || !["GET", "HEAD"].includes(req.method)) {
       headers.origin = new URL(headers.referer).origin;
+    }
+    // fetch/XHR zu einem anderen Host als die Seite: ein echter Browser schickt hier auch bei GET "Origin" und die Sec-Fetch-Header.
+    // Über den Proxy sieht der Browser das als gleiche Adresse und lässt sie weg; manche Server (z. B. agar.io) lehnen das mit 403 ab.
+    if (!isNav && !isWorker && req.headers["sec-fetch-mode"] === "cors") {
+      try {
+        const ro = new URL(headers.referer).origin;
+        if (ro !== target.origin) {
+          if (!headers.origin) headers.origin = ro;
+          headers["sec-fetch-mode"] = "cors";
+          headers["sec-fetch-dest"] = "empty";
+          headers["sec-fetch-site"] = new URL(ro).hostname.split(".").slice(-2).join(".") === target.hostname.split(".").slice(-2).join(".") ? "same-site" : "cross-site";
+        }
+      } catch (e) {}
     }
     // Eigene Header der Seite (x-csrf-token, x-requested-with, ...) durchreichen – ohne identifizierende Header
     for (const [k, v] of Object.entries(req.headers)) {
