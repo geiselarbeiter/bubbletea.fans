@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v24: /__dbg hat &chk=1 (Syntaxprüfung einer JS-Datei, original und nach fixLoc).
 // Neu in v23: <base href> wird beachtet UND als Proxy-Adresse wieder eingesetzt (auch Laufzeit-Adressen lösen richtig auf); Coolmath-Spiele.
 // Neu in v22: <base>-Änderung (v21) zurückgenommen; /__dbg hat &m=<Suchmuster> für Fundstellen im Inhalt.
 // Neu in v20: fetch/XHR zu fremden Hosts schicken wie im echten Browser Origin + Sec-Fetch-* mit (agar.io lehnte GETs ohne Origin mit 403 ab).
@@ -1611,6 +1612,19 @@ setTimeout(function(){p("(10 s um)")},10000);
       dr.headers.forEach((v, k) => { dbg += k + ": " + (k === "set-cookie" ? v.replace(/=[^;,]*/g, "=…") : v) + "\n"; });
       const dtxt = await dr.text();
       dbg += "\nINHALT (Anfang)\n" + dtxt.slice(0, 600) + "\n";
+      // &chk=1: JavaScript-Datei auf Syntaxfehler prüfen, einmal im Original und einmal nach dem Umschreiben der Adress-Tarnung (fixLoc)
+      if (reqUrl.searchParams.get("chk")) {
+        const vm = require("vm");
+        const test = (label, code) => {
+          try { new vm.Script(code, { filename: label }); return label + ": ok (" + code.length + " Zeichen)\n"; }
+          catch (e) {
+            const at = /:(\d+)\n/.exec(String(e.stack || "")), line = at ? +at[1] : 0;
+            return label + ": SYNTAXFEHLER: " + e.message + (line ? " (Zeile " + line + ": " + (code.split("\n")[line - 1] || "").slice(0, 160) + ")" : "") + "\n";
+          }
+        };
+        const fx = fixLoc(dtxt);
+        dbg += "\nSYNTAXPRÜFUNG\n" + test("Original", dtxt) + test("Nach fixLoc", fx) + "Ersetzungen durch fixLoc: " + (fx === dtxt ? "keine" : "ja, Länge " + dtxt.length + " -> " + fx.length) + "\n";
+      }
       // &m=<Suchmuster>: zeigt bis zu 25 Fundstellen im Inhalt (z. B. m=<base|<iframe|game\.css)
       const dm = reqUrl.searchParams.get("m");
       if (dm) {
