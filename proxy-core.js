@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v21: <base href> der Seite wird beim Umschreiben relativer Adressen beachtet (Coolmath-Spiele).
 // Neu in v20: fetch/XHR zu fremden Hosts schicken wie im echten Browser Origin + Sec-Fetch-* mit (agar.io lehnte GETs ohne Origin mit 403 ab).
 // Neu in v19: dirtbound.fr bekommt die Adress-Tarnung (lud sonst endlos neu).
 // Neu in v18: AdSense-Skript wird durch eine leere Attrappe ersetzt (blockiert der Browser es, laden manche Seiten endlos neu).
@@ -1277,6 +1278,12 @@ function rewriteHtml(html, base, topLevel, ck, o) {
     return o + PH_O + (bodies.length - 1) + PH_C + c;
   });
 
+  // <base href> beachten: relative Adressen gelten ab dort (sonst z. B. Coolmath-Spiele: game.js liegt nicht neben /play), danach wird das Tag entfernt
+  let rbase = base;
+  {
+    const bm = /<base\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(html);
+    if (bm) { try { const nb = new URL(decodeEntities(bm[1] ?? bm[2]), base); if (/^https?:$/.test(nb.protocol)) rbase = nb.href; } catch (e) {} }
+  }
   html = html
     .replace(/<base\b[^>]*>/gi, "")
     .replace(/<meta[^>]+http-equiv=["']?content-security-policy["']?[^>]*>/gi, "")
@@ -1290,21 +1297,21 @@ function rewriteHtml(html, base, topLevel, ck, o) {
   html = html.replace(
     new RegExp(`(\\s(?:${ATTR})\\s*=\\s*)(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "gi"),
     (m, pre, d, s, n) => {
-      const p = toProxy(d ?? s ?? n, base);
+      const p = toProxy(d ?? s ?? n, rbase);
       return p ? `${pre}"${esc(p)}"` : m;
     }
   );
   html = html.replace(/(\s(?:srcset|data-srcset)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi, (m, pre, d, s) => {
     const out = decodeEntities(d ?? s).replace(/(\S+)(\s+[\d.]+[wx])?(\s*,\s*|\s*$)/g, (mm, u, desc, sep) => {
-      return (toProxy(u, base) || u) + (desc || "") + (sep ? ", " : "");
+      return (toProxy(u, rbase) || u) + (desc || "") + (sep ? ", " : "");
     });
     return `${pre}"${esc(out)}"`;
   });
   html = html.replace(
     /(<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["'][^"']*?url=\s*['"]?)([^"'>]+)/i,
-    (m, pre, v) => pre + (toProxy(v, base) || v)
+    (m, pre, v) => pre + (toProxy(v, rbase) || v)
   );
-  html = rewriteCss(html, base);
+  html = rewriteCss(html, rbase);
   html = html.replace(NOADS_ATTR_RE, (m, pre) => `${pre}"${NOADS_PATH}"`);
 
   const j = JSON.stringify(base).replace(/</g, "\\u003c");
