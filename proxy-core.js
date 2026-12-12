@@ -1,5 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
-// Neu in v21: <base href> wird beim Umschreiben relativer Adressen beachtet, nur auf coolmathgames.com.
+// Neu in v22: <base>-Änderung (v21) zurückgenommen; /__dbg hat &m=<Suchmuster> für Fundstellen im Inhalt.
 // Neu in v20: fetch/XHR zu fremden Hosts schicken wie im echten Browser Origin + Sec-Fetch-* mit (agar.io lehnte GETs ohne Origin mit 403 ab).
 // Neu in v19: dirtbound.fr bekommt die Adress-Tarnung (lud sonst endlos neu).
 // Neu in v18: AdSense-Skript wird durch eine leere Attrappe ersetzt (blockiert der Browser es, laden manche Seiten endlos neu).
@@ -1278,12 +1278,6 @@ function rewriteHtml(html, base, topLevel, ck, o) {
     return o + PH_O + (bodies.length - 1) + PH_C + c;
   });
 
-  // <base href> beachten, vorerst NUR für Coolmath (bei CrazyGames blieb das Spielfenster damit leer): relative Adressen gelten ab dort, danach wird das Tag entfernt
-  let rbase = base;
-  {
-    const bm = /<base\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(html);
-    if (bm && /(^|\.)coolmathgames\.com$/i.test(new URL(base).hostname)) { try { const nb = new URL(decodeEntities(bm[1] ?? bm[2]), base); if (/^https?:$/.test(nb.protocol)) rbase = nb.href; } catch (e) {} }
-  }
   html = html
     .replace(/<base\b[^>]*>/gi, "")
     .replace(/<meta[^>]+http-equiv=["']?content-security-policy["']?[^>]*>/gi, "")
@@ -1297,21 +1291,21 @@ function rewriteHtml(html, base, topLevel, ck, o) {
   html = html.replace(
     new RegExp(`(\\s(?:${ATTR})\\s*=\\s*)(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "gi"),
     (m, pre, d, s, n) => {
-      const p = toProxy(d ?? s ?? n, rbase);
+      const p = toProxy(d ?? s ?? n, base);
       return p ? `${pre}"${esc(p)}"` : m;
     }
   );
   html = html.replace(/(\s(?:srcset|data-srcset)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi, (m, pre, d, s) => {
     const out = decodeEntities(d ?? s).replace(/(\S+)(\s+[\d.]+[wx])?(\s*,\s*|\s*$)/g, (mm, u, desc, sep) => {
-      return (toProxy(u, rbase) || u) + (desc || "") + (sep ? ", " : "");
+      return (toProxy(u, base) || u) + (desc || "") + (sep ? ", " : "");
     });
     return `${pre}"${esc(out)}"`;
   });
   html = html.replace(
     /(<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["'][^"']*?url=\s*['"]?)([^"'>]+)/i,
-    (m, pre, v) => pre + (toProxy(v, rbase) || v)
+    (m, pre, v) => pre + (toProxy(v, base) || v)
   );
-  html = rewriteCss(html, rbase);
+  html = rewriteCss(html, base);
   html = html.replace(NOADS_ATTR_RE, (m, pre) => `${pre}"${NOADS_PATH}"`);
 
   const j = JSON.stringify(base).replace(/</g, "\\u003c");
@@ -1593,7 +1587,20 @@ setTimeout(function(){p("(10 s um)")},10000);
       const dr = await fetch(t, { redirect: "manual", headers: hh, signal: AbortSignal.timeout(15000) });
       dbg += "\nANTWORT " + dr.status + "\n";
       dr.headers.forEach((v, k) => { dbg += k + ": " + (k === "set-cookie" ? v.replace(/=[^;,]*/g, "=…") : v) + "\n"; });
-      dbg += "\nINHALT (Anfang)\n" + (await dr.text()).slice(0, 600) + "\n";
+      const dtxt = await dr.text();
+      dbg += "\nINHALT (Anfang)\n" + dtxt.slice(0, 600) + "\n";
+      // &m=<Suchmuster>: zeigt bis zu 25 Fundstellen im Inhalt (z. B. m=<base|<iframe|game\.css)
+      const dm = reqUrl.searchParams.get("m");
+      if (dm) {
+        dbg += "\nFUNDSTELLEN für /" + dm.slice(0, 120) + "/ (Länge " + dtxt.length + ")\n";
+        const re = new RegExp(dm.slice(0, 120), "gi");
+        let mm, n = 0;
+        while ((mm = re.exec(dtxt)) && n++ < 25) {
+          dbg += "@" + mm.index + ": " + dtxt.slice(Math.max(0, mm.index - 100), mm.index + 260).replace(/\s+/g, " ") + "\n";
+          if (mm[0] === "") re.lastIndex++;
+        }
+        if (!n) dbg += "(keine)\n";
+      }
     } catch (e) { dbg += "FEHLER: " + e.message + "\n"; }
     res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
     return res.end(dbg);
