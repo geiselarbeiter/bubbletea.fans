@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v23: <base href> wird beachtet UND als Proxy-Adresse wieder eingesetzt (auch Laufzeit-Adressen lösen richtig auf); Coolmath-Spiele.
 // Neu in v22: <base>-Änderung (v21) zurückgenommen; /__dbg hat &m=<Suchmuster> für Fundstellen im Inhalt.
 // Neu in v20: fetch/XHR zu fremden Hosts schicken wie im echten Browser Origin + Sec-Fetch-* mit (agar.io lehnte GETs ohne Origin mit 403 ab).
 // Neu in v19: dirtbound.fr bekommt die Adress-Tarnung (lud sonst endlos neu).
@@ -522,7 +523,14 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
     Object.defineProperty(Navigator.prototype, "languages", { get: function () { return LANGS; }, configurable: true });
   } catch (e) {}
 
-  function base() { return spoof ? REAL.origin + location.pathname + location.search : B; }
+  var BASEEL;
+  function base() {
+    try {
+      if (BASEEL === undefined) BASEEL = document.querySelector("base[href]") || undefined;
+      if (BASEEL) { var rb = real(document.baseURI); if (/^https?:\/\//i.test(rb)) return rb; }
+    } catch (e) {}
+    return spoof ? REAL.origin + location.pathname + location.search : B;
+  }
 
   function px(u) {
     try {
@@ -1278,6 +1286,19 @@ function rewriteHtml(html, base, topLevel, ck, o) {
     return o + PH_O + (bodies.length - 1) + PH_C + c;
   });
 
+  // <base href> der Seite: Adressen werden ab dort aufgelöst und das Tag kommt als Proxy-Adresse wieder rein,
+  // damit der Browser auch zur Laufzeit geladene relative Adressen (fetch, Bilder, Skripte) richtig auflöst (Coolmath-Spiele).
+  let rbase = base, baseTag = "";
+  {
+    const bm = /<base\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(html);
+    if (bm) {
+      try {
+        const nb = new URL(decodeEntities(bm[1] ?? bm[2]), base);
+        const pb = /^https?:$/.test(nb.protocol) ? toProxy(nb.href, base) : null;
+        if (pb) { rbase = nb.href; baseTag = `<base href="${esc(pb)}">`; }
+      } catch (e) {}
+    }
+  }
   html = html
     .replace(/<base\b[^>]*>/gi, "")
     .replace(/<meta[^>]+http-equiv=["']?content-security-policy["']?[^>]*>/gi, "")
@@ -1291,21 +1312,21 @@ function rewriteHtml(html, base, topLevel, ck, o) {
   html = html.replace(
     new RegExp(`(\\s(?:${ATTR})\\s*=\\s*)(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "gi"),
     (m, pre, d, s, n) => {
-      const p = toProxy(d ?? s ?? n, base);
+      const p = toProxy(d ?? s ?? n, rbase);
       return p ? `${pre}"${esc(p)}"` : m;
     }
   );
   html = html.replace(/(\s(?:srcset|data-srcset)\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi, (m, pre, d, s) => {
     const out = decodeEntities(d ?? s).replace(/(\S+)(\s+[\d.]+[wx])?(\s*,\s*|\s*$)/g, (mm, u, desc, sep) => {
-      return (toProxy(u, base) || u) + (desc || "") + (sep ? ", " : "");
+      return (toProxy(u, rbase) || u) + (desc || "") + (sep ? ", " : "");
     });
     return `${pre}"${esc(out)}"`;
   });
   html = html.replace(
     /(<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["'][^"']*?url=\s*['"]?)([^"'>]+)/i,
-    (m, pre, v) => pre + (toProxy(v, base) || v)
+    (m, pre, v) => pre + (toProxy(v, rbase) || v)
   );
-  html = rewriteCss(html, base);
+  html = rewriteCss(html, rbase);
   html = html.replace(NOADS_ATTR_RE, (m, pre) => `${pre}"${NOADS_PATH}"`);
 
   const j = JSON.stringify(base).replace(/</g, "\\u003c");
@@ -1315,6 +1336,7 @@ function rewriteHtml(html, base, topLevel, ck, o) {
   if (topLevel && !NO_JS) inject += `<script>(${BAR_SRC})(${j},${JSON.stringify(o.bar || {}).replace(/</g, "\\u003c")});</script>`;
 
   if (topLevel && o.zoom && o.zoom !== 100) inject += `<style data-hhh>body{zoom:${o.zoom / 100}}</style>`;
+  inject = baseTag + inject;
   const headRe = /<head(?:\s[^>]*)?>/i;
   const htmlRe = /<html(?:\s[^>]*)?>/i;
   if (headRe.test(html)) html = html.replace(headRe, (m) => m + inject);
