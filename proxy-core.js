@@ -1,5 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
-// Neu in v26: Diagnose – Navigation nach about:… wird angehalten und mit Stack in einem roten Feld angezeigt (Coolmath-Spiel).
+// Neu in v27: Navigation nach about:… wird angehalten (Fix für Coolmath-Spiele), nur noch Konsolen-Eintrag statt rotem Feld.
 // Neu in v25: /__dbg &o=<Position> (ab dort suchen), &l=<Anzahl>, Treffer werden nicht mehr überlappend gezeigt.
 // Neu in v24: /__dbg hat &chk=1 (Syntaxprüfung einer JS-Datei, original und nach fixLoc).
 // Neu in v23: <base href> wird beachtet UND als Proxy-Adresse wieder eingesetzt (auch Laufzeit-Adressen lösen richtig auf); Coolmath-Spiele.
@@ -994,17 +994,10 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
           if (e.hashChange || e.downloadRequest !== null || e.formData) return;
           if (e.destination.sameDocument || !e.cancelable) return;
           if (/^about:/i.test(e.destination.url)) {
-            // Diagnose: Navigation nach about:blank anhalten und anzeigen, wer sie ausgelöst hat
+            // Navigation nach about:blank wird angehalten (Coolmath-Spiele schicken sich sonst selbst weg); Ursache steht in der Konsole
             e.preventDefault();
             var msg = "Navigation nach " + e.destination.url + " verhindert (" + (isTop ? "oberste Seite" : "Frame") + ", " + document.readyState + ")\n" + String(new Error().stack || "(kein Stack)").slice(0, 1500);
             console.error("[Proxy] " + msg);
-            try {
-              var bx = document.createElement("pre");
-              bx.setAttribute("data-hhh", "");
-              bx.style.cssText = "position:fixed;left:0;right:0;bottom:0;max-height:45%;overflow:auto;margin:0;padding:8px;background:#600;color:#fff;font:11px/1.3 monospace;z-index:2147483647;white-space:pre-wrap";
-              bx.textContent = msg;
-              (document.body || document.documentElement).appendChild(bx);
-            } catch (e2) {}
             return;
           }
           var d = new URL(e.destination.url);
