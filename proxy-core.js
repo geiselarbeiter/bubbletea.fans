@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v28: /__dbg &org=<Origin> und &n=<Zeichen> (Antwort mit Origin-Kopfzeile testen, mehr Inhalt zeigen).
 // Neu in v27: Navigation nach about:… wird angehalten (Fix für Coolmath-Spiele), nur noch Konsolen-Eintrag statt rotem Feld.
 // Neu in v25: /__dbg &o=<Position> (ab dort suchen), &l=<Anzahl>, Treffer werden nicht mehr überlappend gezeigt.
 // Neu in v24: /__dbg hat &chk=1 (Syntaxprüfung einer JS-Datei, original und nach fixLoc).
@@ -1614,13 +1615,16 @@ setTimeout(function(){p("(10 s um)")},10000);
       const ck = ds ? cookieHeader(ds, t) : "";
       const hh = { "user-agent": uaFor(t.hostname, req), accept: "*/*", "accept-language": ACCEPT_LANG, referer: reqUrl.searchParams.get("r") || t.origin + "/" };
       if (ck) hh.cookie = ck;
+      // &org=<Adresse>: sendet zusätzlich Origin (z. B. org=https://agar.io), &n=<Zeichen>: so viel vom Inhalt zeigen (Standard 600)
+      const dorg = reqUrl.searchParams.get("org");
+      if (dorg) hh.origin = dorg;
       dbg += "ANFRAGE GET " + t.href + "\n";
       for (const [k, v] of Object.entries(hh)) dbg += k + ": " + (k === "cookie" ? ck.split("; ").map((x) => x.split("=")[0]).join(", ") + "  (nur Namen)" : v) + "\n";
       const dr = await fetch(t, { redirect: "manual", headers: hh, signal: AbortSignal.timeout(15000) });
       dbg += "\nANTWORT " + dr.status + "\n";
       dr.headers.forEach((v, k) => { dbg += k + ": " + (k === "set-cookie" ? v.replace(/=[^;,]*/g, "=…") : v) + "\n"; });
       const dtxt = await dr.text();
-      dbg += "\nINHALT (Anfang)\n" + dtxt.slice(0, 600) + "\n";
+      dbg += "\nINHALT (Anfang)\n" + dtxt.slice(0, Math.min(5000, parseInt(reqUrl.searchParams.get("n") || "600", 10) || 600)) + "\n";
       // &chk=1: JavaScript-Datei auf Syntaxfehler prüfen, einmal im Original und einmal nach dem Umschreiben der Adress-Tarnung (fixLoc)
       if (reqUrl.searchParams.get("chk")) {
         const vm = require("vm");
