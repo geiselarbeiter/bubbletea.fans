@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v25: /__dbg &o=<Position> (ab dort suchen), &l=<Anzahl>, Treffer werden nicht mehr überlappend gezeigt.
 // Neu in v24: /__dbg hat &chk=1 (Syntaxprüfung einer JS-Datei, original und nach fixLoc).
 // Neu in v23: <base href> wird beachtet UND als Proxy-Adresse wieder eingesetzt (auch Laufzeit-Adressen lösen richtig auf); Coolmath-Spiele.
 // Neu in v22: <base>-Änderung (v21) zurückgenommen; /__dbg hat &m=<Suchmuster> für Fundstellen im Inhalt.
@@ -1630,10 +1631,14 @@ setTimeout(function(){p("(10 s um)")},10000);
       if (dm) {
         dbg += "\nFUNDSTELLEN für /" + dm.slice(0, 120) + "/ (Länge " + dtxt.length + ")\n";
         const re = new RegExp(dm.slice(0, 120), "gi");
+        // &o=<Position>: erst ab dieser Stelle suchen; &l=<Anzahl>: Höchstzahl der Treffer (Standard 25); Treffer dicht beieinander werden zusammengefasst
+        re.lastIndex = Math.max(0, parseInt(reqUrl.searchParams.get("o") || "0", 10) || 0);
+        const lim = Math.min(100, Math.max(1, parseInt(reqUrl.searchParams.get("l") || "25", 10) || 25));
         let mm, n = 0;
-        while ((mm = re.exec(dtxt)) && n++ < 25) {
+        while (n < lim && (mm = re.exec(dtxt))) {
+          n++;
           dbg += "@" + mm.index + ": " + dtxt.slice(Math.max(0, mm.index - 100), mm.index + 260).replace(/\s+/g, " ") + "\n";
-          if (mm[0] === "") re.lastIndex++;
+          re.lastIndex = mm.index + Math.max(1, mm[0].length, 150);
         }
         if (!n) dbg += "(keine)\n";
       }
