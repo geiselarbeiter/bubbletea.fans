@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v29: agar.io/Miniclip/skribbl.io laufen über einen SOCKS5-Ausgang (Cloudflare WARP, 127.0.0.1:40000), weil CloudFront die Server-IP sperrt; ohne WARP geht es direkt weiter.
 // Neu in v28: /__dbg &org=<Origin> und &n=<Zeichen> (Antwort mit Origin-Kopfzeile testen, mehr Inhalt zeigen).
 // Neu in v27: Navigation nach about:… wird angehalten (Fix für Coolmath-Spiele), nur noch Konsolen-Eintrag statt rotem Feld.
 // Neu in v25: /__dbg &o=<Position> (ab dort suchen), &l=<Anzahl>, Treffer werden nicht mehr überlappend gezeigt.
@@ -160,6 +161,98 @@ function isPrivateIp(ip) {
   }
   const l = ip.toLowerCase();
   return l === "::1" || l === "::" || l.startsWith("fc") || l.startsWith("fd") || l.startsWith("fe80") || l.startsWith("::ffff:");
+}
+
+// === Ausgang über SOCKS5 (z. B. Cloudflare WARP im Proxy-Modus) für Seiten, die die Server-IP sperren (agar.io/Miniclip) ===
+//   EGRESS_SOCKS=127.0.0.1:40000   (Standard; läuft dort nichts, geht es automatisch direkt weiter, EGRESS_SOCKS=off schaltet es aus)
+//   EGRESS_HOSTS=<Regex auf den Hostnamen>
+const EGRESS_SOCKS = process.env.EGRESS_SOCKS === "off" ? "" : process.env.EGRESS_SOCKS || "127.0.0.1:40000";
+const EGRESS_HOSTS = new RegExp(process.env.EGRESS_HOSTS || "(^|\\.)(agar\\.io|miniclippt\\.com|miniclip\\.com|skribbl\\.io)$", "i");
+const useEgress = (hostname) => !!EGRESS_SOCKS && EGRESS_HOSTS.test(hostname);
+function socks5Connect(host, port, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    const [ph, pp] = EGRESS_SOCKS.split(":");
+    const sock = net.connect(Number(pp) || 40000, ph || "127.0.0.1");
+    let stage = 0, buf = Buffer.alloc(0), done = false;
+    const fail = (e) => { if (done) return; done = true; clearTimeout(tm); sock.destroy(); reject(e instanceof Error ? e : new Error(String(e))); };
+    const tm = setTimeout(() => fail(new Error("socks timeout")), timeoutMs);
+    sock.on("error", fail);
+    sock.once("connect", () => sock.write(Buffer.from([5, 1, 0])));
+    const onData = (d) => {
+      buf = Buffer.concat([buf, d]);
+      if (stage === 0) {
+        if (buf.length < 2) return;
+        if (buf[0] !== 5 || buf[1] !== 0) return fail(new Error("socks auth"));
+        buf = buf.subarray(2); stage = 1;
+        const hb = Buffer.from(host);
+        sock.write(Buffer.concat([Buffer.from([5, 1, 0, 3, hb.length]), hb, Buffer.from([port >> 8, port & 255])]));
+      }
+      if (stage === 1) {
+        if (buf.length < 5) return;
+        const need = buf[3] === 1 ? 10 : buf[3] === 4 ? 22 : 7 + buf[4];
+        if (buf.length < need) return;
+        if (buf[1] !== 0) return fail(new Error("socks Fehler " + buf[1]));
+        const rest = buf.subarray(need);
+        done = true; clearTimeout(tm);
+        sock.removeListener("data", onData); sock.removeListener("error", fail);
+        if (rest.length) sock.unshift(rest);
+        resolve(sock);
+      }
+    };
+    sock.on("data", onData);
+  });
+}
+// fetch-ähnlich, aber über den SOCKS-Ausgang; gibt eine echte Response zurück (Inhalt wird entpackt)
+function egressFetch(target, opts) {
+  const { method = "GET", body, headers = {}, signal } = opts || {};
+  return new Promise((resolve, reject) => {
+    const secure = target.protocol === "https:";
+    const lib = secure ? require("https") : http;
+    const h = { ...headers, host: target.host };
+    if (!h["accept-encoding"]) h["accept-encoding"] = "gzip, deflate, br";
+    if (body && !h["content-length"]) h["content-length"] = Buffer.byteLength(body);
+    const port = Number(target.port) || (secure ? 443 : 80);
+    class SocksAgent extends lib.Agent {
+      createConnection(o, cb) {
+        socks5Connect(target.hostname, port).then(
+          (raw) => cb(null, secure ? tlsMod.connect({ socket: raw, servername: target.hostname, ALPNProtocols: ["http/1.1"] }) : raw),
+          (e) => cb(e)
+        );
+      }
+    }
+    const req = lib.request({
+      method, host: target.hostname, port, path: target.pathname + target.search, headers: h,
+      agent: new SocksAgent({ keepAlive: false }),
+    }, (inc) => {
+      const hd = new Headers();
+      for (let i = 0; i < inc.rawHeaders.length; i += 2) { try { hd.append(inc.rawHeaders[i], inc.rawHeaders[i + 1]); } catch {} }
+      let stream = inc;
+      const enc = String(inc.headers["content-encoding"] || "").toLowerCase();
+      if (enc === "gzip" || enc === "x-gzip") stream = inc.pipe(zlib.createGunzip());
+      else if (enc === "deflate") stream = inc.pipe(zlib.createInflate());
+      else if (enc === "br") stream = inc.pipe(zlib.createBrotliDecompress());
+      if (stream !== inc) { hd.delete("content-encoding"); hd.delete("content-length"); }
+      const nobody = method === "HEAD" || [101, 204, 205, 304].includes(inc.statusCode);
+      resolve(new Response(nobody ? null : Readable.toWeb(stream), { status: inc.statusCode, statusText: inc.statusMessage, headers: hd }));
+    });
+    req.on("error", reject);
+    if (signal) {
+      const ab = () => req.destroy(signal.reason instanceof Error ? signal.reason : new Error("abort"));
+      if (signal.aborted) ab(); else signal.addEventListener("abort", ab, { once: true });
+    }
+    req.end(body || undefined);
+  });
+}
+// Ersatz für fetch(): Egress-Seiten laufen über SOCKS, bei SOCKS-Fehlern (z. B. WARP aus) direkt
+async function upFetch(target, opts) {
+  if (useEgress(target.hostname)) {
+    try { return await egressFetch(target, opts); }
+    catch (e) {
+      if (!/^(socks|connect ECONNREFUSED|connect ETIMEDOUT)/i.test(String(e && e.message)) && !/ECONNREFUSED/.test(String(e && e.message))) throw e;
+      log("[EGRESS] SOCKS nicht erreichbar, gehe direkt:", e.message);
+    }
+  }
+  return fetch(target, opts);
 }
 
 async function assertPublicHost(hostname) {
@@ -1620,7 +1713,8 @@ setTimeout(function(){p("(10 s um)")},10000);
       if (dorg) hh.origin = dorg;
       dbg += "ANFRAGE GET " + t.href + "\n";
       for (const [k, v] of Object.entries(hh)) dbg += k + ": " + (k === "cookie" ? ck.split("; ").map((x) => x.split("=")[0]).join(", ") + "  (nur Namen)" : v) + "\n";
-      const dr = await fetch(t, { redirect: "manual", headers: hh, signal: AbortSignal.timeout(15000) });
+      const dr = await upFetch(t, { redirect: "manual", headers: hh, signal: AbortSignal.timeout(15000) });
+      if (useEgress(t.hostname)) dbg += "(Abruf über SOCKS-Ausgang " + EGRESS_SOCKS + ")\n";
       dbg += "\nANTWORT " + dr.status + "\n";
       dr.headers.forEach((v, k) => { dbg += k + ": " + (k === "set-cookie" ? v.replace(/=[^;,]*/g, "=…") : v) + "\n"; });
       const dtxt = await dr.text();
@@ -1854,7 +1948,7 @@ setTimeout(function(){p("(10 s um)")},10000);
     const timer = setTimeout(() => ac.abort(new Error("timeout")), CONNECT_TIMEOUT_MS);
     let upstream;
     try {
-      upstream = await fetch(target, { method: req.method, body, redirect: "manual", signal: ac.signal, headers });
+      upstream = await upFetch(target, { method: req.method, body, redirect: "manual", signal: ac.signal, headers });
     } finally {
       clearTimeout(timer);
     }
@@ -2031,9 +2125,13 @@ server.on("upgrade", (req, socket, head) => {
       await assertPublicHost(t.hostname);
       const secure = /^(wss|https):$/.test(t.protocol);
       const port = Number(t.port) || (secure ? 443 : 80);
-      const up = secure
-        ? tlsMod.connect({ host: t.hostname, port, servername: t.hostname })
-        : net.connect(port, t.hostname);
+      let viaSocks = null;
+      if (secure && useEgress(t.hostname)) { try { viaSocks = await socks5Connect(t.hostname, port); } catch (e) { log("[EGRESS] WS: SOCKS nicht erreichbar, gehe direkt:", e.message); } }
+      const up = viaSocks
+        ? tlsMod.connect({ socket: viaSocks, servername: t.hostname })
+        : secure
+          ? tlsMod.connect({ host: t.hostname, port, servername: t.hostname })
+          : net.connect(port, t.hostname);
       up.on("error", (e) => { log("[WS-ERR]", t.host, e.message); socket.destroy(); });
       socket.setNoDelay(true);
       socket.setKeepAlive(true, 30000);
