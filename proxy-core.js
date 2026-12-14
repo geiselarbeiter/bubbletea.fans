@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v34: SOCKS-Verbindungsfehler von WARP ("socks Fehler 4") werden bis zu 3x wiederholt statt sofort direkt (gesperrte IP) zu gehen; Websockets stehen im /__dbg?egress=1-Protokoll.
 // Neu in v33: /__dbg?egress=1 zeigt die letzten Anfragen über den SOCKS-Ausgang (Kopfzeilen, Status, Fehlertext).
 // Neu in v32: /__dbg &try=1 probiert Kopfzeilen-Kombinationen durch (welche löst die 403 aus).
 // Neu in v31: /__wstest hat &p=<Pfad> und &o=<Origin> und nutzt für Egress-Seiten den SOCKS-Ausgang (Websocket-Handshake testen).
@@ -259,17 +260,24 @@ function egressNote(target, opts, how, status, extra) {
 }
 async function upFetch(target, opts) {
   if (useEgress(target.hostname)) {
-    try {
-      const r = await egressFetch(target, opts);
-      let x = "";
-      if (r.status >= 400) { try { x = (await r.clone().text()).replace(/\s+/g, " ").slice(0, 160); } catch {} }
-      egressNote(target, opts, "socks", r.status, x);
-      return r;
-    }
-    catch (e) {
-      egressNote(target, opts, "socks-fehler", 0, e.message);
-      if (!/^(socks|connect ECONNREFUSED|connect ETIMEDOUT)/i.test(String(e && e.message)) && !/ECONNREFUSED/.test(String(e && e.message))) throw e;
-      log("[EGRESS] SOCKS nicht erreichbar, gehe direkt:", e.message);
+    // WARP meldet gelegentlich einzelne Verbindungsfehler ("socks Fehler 4" = Host nicht erreichbar): bis zu 3 Versuche über WARP,
+    // erst danach (oder wenn WARP gar nicht läuft) geht es direkt weiter. Wiederholt wird nur beim Verbindungsaufbau, bevor Daten gesendet wurden.
+    for (let i = 1; i <= 3; i++) {
+      try {
+        const r = await egressFetch(target, opts);
+        let x = "";
+        if (r.status >= 400) { try { x = (await r.clone().text()).replace(/\s+/g, " ").slice(0, 160); } catch {} }
+        egressNote(target, opts, "socks" + (i > 1 ? " (Versuch " + i + ")" : ""), r.status, x);
+        return r;
+      } catch (e) {
+        const m = String((e && e.message) || e);
+        egressNote(target, opts, "socks-fehler" + (i > 1 ? " (Versuch " + i + ")" : ""), 0, m);
+        const retry = /^socks (Fehler|timeout)/i.test(m) && i < 3 && !(opts && opts.signal && opts.signal.aborted);
+        if (retry) { await new Promise((r) => setTimeout(r, 250 * i)); continue; }
+        if (!/^socks|ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH/i.test(m)) throw e;
+        log("[EGRESS] SOCKS nicht nutzbar, gehe direkt:", m);
+        break;
+      }
     }
   }
   return fetch(target, opts);
@@ -2183,7 +2191,16 @@ server.on("upgrade", (req, socket, head) => {
       const secure = /^(wss|https):$/.test(t.protocol);
       const port = Number(t.port) || (secure ? 443 : 80);
       let viaSocks = null;
-      if (secure && useEgress(t.hostname)) { try { viaSocks = await socks5Connect(t.hostname, port); } catch (e) { log("[EGRESS] WS: SOCKS nicht erreichbar, gehe direkt:", e.message); } }
+      if (secure && useEgress(t.hostname)) {
+        for (let i = 1; i <= 3 && !viaSocks; i++) {
+          try { viaSocks = await socks5Connect(t.hostname, port); }
+          catch (e) {
+            egressNote(t, { method: "WS", headers: {} }, "socks-fehler" + (i > 1 ? " (Versuch " + i + ")" : ""), 0, e.message);
+            if (!(/^socks (Fehler|timeout)/i.test(e.message) && i < 3)) { log("[EGRESS] WS: SOCKS nicht nutzbar, gehe direkt:", e.message); break; }
+            await new Promise((r) => setTimeout(r, 250 * i));
+          }
+        }
+      }
       const up = viaSocks
         ? tlsMod.connect({ socket: viaSocks, servername: t.hostname })
         : secure
@@ -2208,6 +2225,7 @@ server.on("upgrade", (req, socket, head) => {
         up.write(raw + "\r\n");
         if (head && head.length) up.write(head);
         if (LOG) up.once("data", (d) => log("[WS]", t.href, String(d).split("\r\n")[0]));
+        if (viaSocks) up.once("data", (d) => egressNote(t, { method: "WS", headers: { origin: po } }, "socks-ws", String(d).split("\r\n")[0].slice(0, 60), ""));
         up.pipe(socket);
         socket.pipe(up);
       });
