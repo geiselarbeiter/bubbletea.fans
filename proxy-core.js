@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v31: /__wstest hat &p=<Pfad> und &o=<Origin> und nutzt für Egress-Seiten den SOCKS-Ausgang (Websocket-Handshake testen).
 // Neu in v30: fetch/XHR-Antworten vom Typ text/html (skribbl.io /api/play = Server-Adresse) werden nicht mehr als Webseite umgeschrieben.
 // Neu in v29: agar.io/Miniclip/skribbl.io laufen über einen SOCKS5-Ausgang (Cloudflare WARP, 127.0.0.1:40000), weil CloudFront die Server-IP sperrt; ohne WARP geht es direkt weiter.
 // Neu in v28: /__dbg &org=<Origin> und &n=<Zeichen> (Antwort mit Origin-Kopfzeile testen, mehr Inhalt zeigen).
@@ -1682,13 +1683,18 @@ setTimeout(function(){p("(10 s um)")},10000);
     try {
       await assertPublicHost(hostT);
       const key = crypto.randomBytes(16).toString("base64");
-      const up = tlsMod.connect({ host: hostT, port: 443, servername: hostT });
+      // &p=<Pfad mit Query> (Standard Discord-Pfad), &o=<Origin>, &d=1 (ohne SOCKS-Ausgang), läuft bei Egress-Seiten (agar.io, skribbl.io …) wie der Proxy über den SOCKS-Ausgang
+      const wsPath = (reqUrl.searchParams.get("p") || "/?encoding=json&v=9&compress=zlib-stream").replace(/[\r\n ]/g, "");
+      const wsOrigin = (reqUrl.searchParams.get("o") || "https://discord.com").replace(/[\r\n ]/g, "");
+      let viaS = null;
+      if (useEgress(hostT) && !reqUrl.searchParams.get("d")) { try { viaS = await socks5Connect(hostT, 443); lines.push("(über SOCKS-Ausgang " + EGRESS_SOCKS + ")"); } catch (e) { lines.push("SOCKS nicht erreichbar, direkt: " + e.message); } }
+      const up = viaS ? tlsMod.connect({ socket: viaS, servername: hostT }) : tlsMod.connect({ host: hostT, port: 443, servername: hostT });
       let buf = "";
       const timer = setTimeout(() => { up.destroy(); done("TIMEOUT nach 10 s" + (buf ? "\nAntwort bisher:\n" + buf : "")); }, 10000);
       up.on("error", (e) => { clearTimeout(timer); done("FEHLER: " + e.message); });
       up.once("secureConnect", () => {
         lines.push("Server -> " + hostT + ": TLS ok");
-        up.write("GET /?encoding=json&v=9&compress=zlib-stream HTTP/1.1\r\nHost: " + hostT + "\r\nOrigin: https://discord.com\r\nUser-Agent: " + UA + "\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n\r\n");
+        up.write("GET " + wsPath + " HTTP/1.1\r\nHost: " + hostT + "\r\nOrigin: " + wsOrigin + "\r\nUser-Agent: " + UA + "\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n\r\n");
       });
       up.on("data", (d) => {
         buf += d.toString("latin1");
