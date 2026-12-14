@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v32: /__dbg &try=1 probiert Kopfzeilen-Kombinationen durch (welche löst die 403 aus).
 // Neu in v31: /__wstest hat &p=<Pfad> und &o=<Origin> und nutzt für Egress-Seiten den SOCKS-Ausgang (Websocket-Handshake testen).
 // Neu in v30: fetch/XHR-Antworten vom Typ text/html (skribbl.io /api/play = Server-Adresse) werden nicht mehr als Webseite umgeschrieben.
 // Neu in v29: agar.io/Miniclip/skribbl.io laufen über einen SOCKS5-Ausgang (Cloudflare WARP, 127.0.0.1:40000), weil CloudFront die Server-IP sperrt; ohne WARP geht es direkt weiter.
@@ -1718,6 +1719,30 @@ setTimeout(function(){p("(10 s um)")},10000);
       // &org=<Adresse>: sendet zusätzlich Origin (z. B. org=https://agar.io), &n=<Zeichen>: so viel vom Inhalt zeigen (Standard 600)
       const dorg = reqUrl.searchParams.get("org");
       if (dorg) hh.origin = dorg;
+      // &try=1: probiert mehrere Kopfzeilen-Kombinationen nacheinander und zeigt nur den Status je Kombination (findet, welche Kopfzeile eine Sperre auslöst)
+      if (reqUrl.searchParams.get("try")) {
+        const ro = dorg || t.origin;
+        const sets = [
+          ["nur Grundkopfzeilen", {}],
+          ["+ origin", { origin: ro }],
+          ["+ dnt, sec-gpc", { dnt: "1", "sec-gpc": "1" }],
+          ["+ sec-fetch (cors/empty/cross-site)", { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", "sec-fetch-site": "cross-site" }],
+          ["+ Cookies der Sitzung", ck ? { cookie: ck } : {}],
+          ["+ origin, dnt, sec-gpc, sec-fetch", { origin: ro, dnt: "1", "sec-gpc": "1", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", "sec-fetch-site": "cross-site" }],
+          ["alles wie der Proxy (+ Cookies)", { origin: ro, dnt: "1", "sec-gpc": "1", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty", "sec-fetch-site": "cross-site", ...(ck ? { cookie: ck } : {}) }],
+        ];
+        const base = { "user-agent": uaFor(t.hostname, req), accept: "*/*", "accept-language": ACCEPT_LANG, referer: reqUrl.searchParams.get("r") || ro + "/" };
+        dbg += "TEST " + t.href + (useEgress(t.hostname) ? "  (über SOCKS-Ausgang)" : "") + "  Referer: " + base.referer + "\n";
+        for (const [label, extra] of sets) {
+          try {
+            const r2 = await upFetch(t, { redirect: "manual", headers: { ...base, ...extra }, signal: AbortSignal.timeout(15000) });
+            await r2.arrayBuffer().catch(() => {});
+            dbg += String(r2.status).padEnd(5) + label + "\n";
+          } catch (e) { dbg += "FEHL " + label + ": " + e.message + "\n"; }
+        }
+        res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+        return res.end(dbg);
+      }
       dbg += "ANFRAGE GET " + t.href + "\n";
       for (const [k, v] of Object.entries(hh)) dbg += k + ": " + (k === "cookie" ? ck.split("; ").map((x) => x.split("=")[0]).join(", ") + "  (nur Namen)" : v) + "\n";
       const dr = await upFetch(t, { redirect: "manual", headers: hh, signal: AbortSignal.timeout(15000) });
