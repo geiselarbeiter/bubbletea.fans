@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v33: /__dbg?egress=1 zeigt die letzten Anfragen über den SOCKS-Ausgang (Kopfzeilen, Status, Fehlertext).
 // Neu in v32: /__dbg &try=1 probiert Kopfzeilen-Kombinationen durch (welche löst die 403 aus).
 // Neu in v31: /__wstest hat &p=<Pfad> und &o=<Origin> und nutzt für Egress-Seiten den SOCKS-Ausgang (Websocket-Handshake testen).
 // Neu in v30: fetch/XHR-Antworten vom Typ text/html (skribbl.io /api/play = Server-Adresse) werden nicht mehr als Webseite umgeschrieben.
@@ -247,10 +248,26 @@ function egressFetch(target, opts) {
   });
 }
 // Ersatz für fetch(): Egress-Seiten laufen über SOCKS, bei SOCKS-Fehlern (z. B. WARP aus) direkt
+const EGRESS_LOG = [];
+function egressNote(target, opts, how, status, extra) {
+  try {
+    const h = {};
+    for (const [k, v] of Object.entries((opts && opts.headers) || {})) h[k] = /^(cookie|authorization)$/i.test(k) ? "(" + String(v).length + " Zeichen)" : String(v).slice(0, 100);
+    EGRESS_LOG.push({ t: new Date().toISOString().slice(11, 19), m: (opts && opts.method) || "GET", u: target.href.slice(0, 160), how, status, h, body: opts && opts.body ? opts.body.length : 0, x: extra || "" });
+    if (EGRESS_LOG.length > 40) EGRESS_LOG.shift();
+  } catch {}
+}
 async function upFetch(target, opts) {
   if (useEgress(target.hostname)) {
-    try { return await egressFetch(target, opts); }
+    try {
+      const r = await egressFetch(target, opts);
+      let x = "";
+      if (r.status >= 400) { try { x = (await r.clone().text()).replace(/\s+/g, " ").slice(0, 160); } catch {} }
+      egressNote(target, opts, "socks", r.status, x);
+      return r;
+    }
     catch (e) {
+      egressNote(target, opts, "socks-fehler", 0, e.message);
       if (!/^(socks|connect ECONNREFUSED|connect ETIMEDOUT)/i.test(String(e && e.message)) && !/ECONNREFUSED/.test(String(e && e.message))) throw e;
       log("[EGRESS] SOCKS nicht erreichbar, gehe direkt:", e.message);
     }
@@ -1708,6 +1725,13 @@ setTimeout(function(){p("(10 s um)")},10000);
     // Diagnose: ruft eine Adresse so ab wie der Proxy (mit den Sitzungs-Cookies) und zeigt Anfrage, Antwort und den Anfang des Inhalts.
     // Nutzung: /__dbg?u=https://beispiel.de/datei.js  (Cookie-Werte werden nicht angezeigt, nur ihre Namen)
     let dbg = "";
+    if (reqUrl.searchParams.get("egress")) {
+      // &egress=1: die letzten Anfragen, die über den SOCKS-Ausgang liefen (agar.io, Miniclip, skribbl.io): gesendete Kopfzeilen und Status
+      let o = "Letzte " + EGRESS_LOG.length + " Anfragen über den SOCKS-Ausgang (neueste zuletzt)\n\n";
+      for (const e of EGRESS_LOG) o += e.t + " " + e.m + " " + e.u + "\n  -> " + e.how + " " + e.status + (e.x ? "  " + e.x : "") + (e.body ? "  (Body " + e.body + " B)" : "") + "\n  " + Object.entries(e.h).map(([k, v]) => k + ": " + v).join("\n  ") + "\n\n";
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+      return res.end(o);
+    }
     try {
       const t = new URL(reqUrl.searchParams.get("u"));
       if (!/^https?:$/.test(t.protocol)) throw new Error("nur http/https");
