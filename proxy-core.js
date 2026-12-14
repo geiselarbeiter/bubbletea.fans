@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v30: fetch/XHR-Antworten vom Typ text/html (skribbl.io /api/play = Server-Adresse) werden nicht mehr als Webseite umgeschrieben.
 // Neu in v29: agar.io/Miniclip/skribbl.io laufen über einen SOCKS5-Ausgang (Cloudflare WARP, 127.0.0.1:40000), weil CloudFront die Server-IP sperrt; ohne WARP geht es direkt weiter.
 // Neu in v28: /__dbg &org=<Origin> und &n=<Zeichen> (Antwort mit Origin-Kopfzeile testen, mehr Inhalt zeigen).
 // Neu in v27: Navigation nach about:… wird angehalten (Fix für Coolmath-Spiele), nur noch Konsolen-Eintrag statt rotem Feld.
@@ -1971,7 +1972,8 @@ setTimeout(function(){p("(10 s um)")},10000);
       const em = /\.(js|mjs|css|json|wasm|svg)$/i.exec(target.pathname);
       if (em) type = EXT_MIME[em[1].toLowerCase()];
     }
-    const isHtml = /text\/html|application\/xhtml/i.test(type);
+    // fetch/XHR (sec-fetch-dest: empty) bekommen HTML-Antworten unverändert (z. B. skribbl.io: /api/play liefert die Server-Adresse als "text/html"); nur echte Seiten/Frames werden umgeschrieben
+    const isHtml = /text\/html|application\/xhtml/i.test(type) && dest !== "empty";
     const isCss = /text\/css/i.test(type);
     const isWorkerJs = isWorker && /javascript|ecmascript/i.test(type);
 
