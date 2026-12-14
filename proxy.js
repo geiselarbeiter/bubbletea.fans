@@ -163,7 +163,7 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
   if (!core) throw new Error('proxy-core.js hat keinen http-Server erzeugt (http.createServer nicht gefunden).');
 
   /* ---------- Anfragen ---------- */
-  const OWN = new Set(['/', '/login', '/logout', '/api/me', '/impressum', '/agb', '/datenschutz', '/vorschlagen']);
+  const OWN = new Set(['/', '/login', '/logout', '/api/me', '/konto/passwort', '/impressum', '/agb', '/datenschutz', '/vorschlagen']);
   const PROXY_RE = /^\/p\/(https?)\/([^/?#]+)/;
   const hostOf = (proto, part) => { try { return new URL(proto + '://' + part).hostname.toLowerCase(); } catch { return ''; } };
 
@@ -366,9 +366,21 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 <div class="gs-list" id="gl" hidden>${items}<p class="gs-empty" id="ge" hidden>Nichts gefunden. <a href="/vorschlagen">Seite vorschlagen</a></p></div></div>`;
   }
 
-  // Startseite: passende Suchleiste, Verlauf ("Zuletzt besucht") und Banner einsetzen
+  // Konto-Menü oben rechts: angemeldet = Benutzername mit Menü (Passwort ändern, Abmelden)
+  function userMenu(name) {
+    const n = esc(name);
+    return `<div class="um"><button class="hbtn" id="ubtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="umenu"><span>${n}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+<div class="menu" id="umenu" role="menu" hidden><div class="who"><small>Angemeldet als</small><b>${n}</b></div><a href="/konto/passwort" role="menuitem">Passwort ändern</a><form id="lo" method="post" action="/logout"><button type="submit" role="menuitem">Abmelden</button></form></div></div>`;
+  }
+
+  // Startseite: passende Suchleiste, Verlauf ("Zuletzt besucht"), Banner und Konto-Menü einsetzen
   function decorateIndex(html, req) {
     const ctx = ctxOf(req);
+    const sess = getSession(req, 'site');
+    if (sess) {
+      const menu = userMenu(sess.name);
+      html = html.replace(/<!--ACCOUNT-->[\s\S]*?<!--\/ACCOUNT-->/, () => menu);
+    }
     let hist = '';
     try {
       const m = /(?:^|;\s*)hhh_h=([^;]*)/.exec(req.headers.cookie || '');

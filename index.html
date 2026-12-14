@@ -37,7 +37,31 @@
   .logo{font-weight:600;font-size:1.05rem;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
   .logo i{position:relative;width:14px;height:14px;border-radius:50%;background:var(--accent);display:block;transition:background .3s}
   .logo i::after{content:"";position:absolute;width:6px;height:6px;border-radius:50%;background:var(--accent);right:-7px;top:-5px;opacity:.55;transition:background .3s}
-  .right{display:flex;align-items:center;gap:28px}
+  .right{display:flex;align-items:center;gap:12px}
+  .um{position:relative}
+  .hbtn{
+    height:40px;display:inline-flex;align-items:center;gap:8px;padding:0 18px;border-radius:999px;
+    border:1px solid var(--line);background:var(--card);color:var(--ink);
+    font:inherit;font-size:.88rem;cursor:pointer;text-decoration:none;white-space:nowrap;transition:border-color .2s;
+  }
+  .hbtn:hover,.hbtn[aria-expanded="true"]{border-color:var(--ink)}
+  .hbtn span{max-width:140px;overflow:hidden;text-overflow:ellipsis}
+  .hbtn svg{flex:none;transition:transform .2s}
+  .hbtn[aria-expanded="true"] svg{transform:rotate(180deg)}
+  .menu{
+    position:absolute;right:0;top:calc(100% + 10px);min-width:230px;z-index:9;text-align:left;
+    background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px;
+    box-shadow:0 12px 32px rgba(0,0,0,.12);
+  }
+  .menu[hidden]{display:none}
+  .menu .who{padding:10px 12px 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+  .menu .who small{margin:0 0 2px;font-size:.68rem;letter-spacing:.08em;text-transform:uppercase}
+  .menu .who b{display:block;font-weight:600;font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .menu a,.menu button{
+    display:block;width:100%;text-align:left;font:inherit;font-size:.92rem;color:var(--ink);
+    background:none;border:0;border-radius:12px;padding:10px 12px;cursor:pointer;text-decoration:none;
+  }
+  .menu a:hover,.menu button:hover,.menu a:focus-visible,.menu button:focus-visible{background:var(--bg);outline:none}
   .gear{
     width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--card);
     color:var(--ink);cursor:pointer;display:grid;place-items:center;transition:transform .4s,border-color .2s;
@@ -148,6 +172,7 @@
 <header>
   <div class="logo"><i></i>bubbletea.fans</div>
   <div class="right">
+    <!--ACCOUNT--><a class="hbtn" href="/login" id="login">Anmelden</a><!--/ACCOUNT-->
     <button class="gear" id="open" aria-label="Einstellungen">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
@@ -288,9 +313,6 @@
     <div class="drow"><span>Cookies &amp; Websitedaten</span><button class="act" id="wipe" type="button">Löschen</button></div>
     <div class="drow"><span>Alle Einstellungen</span><button class="act" id="reset" type="button">Zurücksetzen</button></div>
 
-    <div class="grp">Konto</div>
-    <div class="drow"><span id="who">Konto</span><a class="act" href="/login" id="acct">Anmelden</a></div>
-
   </div>
 </aside>
 
@@ -351,8 +373,23 @@
     });
   };
 
+  // Konto-Menü (nur vorhanden, wenn angemeldet; der Server setzt es beim Ausliefern der Seite ein)
+  var ub=$("#ubtn"), um=$("#umenu");
+  function menu(v){if(!ub)return;um.hidden=!v;ub.setAttribute("aria-expanded",v?"true":"false")}
+  if(ub){
+    ub.onclick=function(e){e.stopPropagation();menu(um.hidden)};
+    document.addEventListener("click",function(e){if(!um.hidden&&!um.contains(e.target))menu(false)});
+    document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!um.hidden){menu(false);ub.focus()}});
+    // Abmelden per fetch: die Startseite sendet kein Referer, ein normales Formular würde als fremde Anfrage abgelehnt
+    $("#lo").onsubmit=function(e){
+      e.preventDefault();
+      fetch("/logout",{method:"POST",credentials:"same-origin",referrerPolicy:"same-origin",redirect:"manual"})
+        .catch(function(){}).then(function(){location.href="/?hub=1"});
+    };
+  }
+
   var panel=$("#panel"), scrim=$("#scrim");
-  function open(v){panel.classList.toggle("open",v);scrim.classList.toggle("open",v)}
+  function open(v){if(v)menu(false);panel.classList.toggle("open",v);scrim.classList.toggle("open",v)}
   $("#open").onclick=function(){open(true)};
   $("#close").onclick=function(){open(false)};
   scrim.onclick=function(){open(false)};
@@ -374,10 +411,6 @@
     gq.addEventListener("keydown",function(e){if(e.key==="Enter")e.preventDefault();if(e.key==="Escape")show(false)});
     document.addEventListener("click",function(e){if(!$("#gs").contains(e.target))show(false)});
   }
-
-  fetch("/api/me",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){
-    if(d.loggedIn){$("#who").textContent=d.name;$("#acct").textContent="Verwalten";}
-  }).catch(function(){});
 
   apply();
   cookie();

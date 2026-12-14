@@ -186,7 +186,24 @@ function loginPage(req, title, intro, error, admin) {
 const notFound = req => message(req, 'Nicht gefunden', 'Diese Seite gibt es hier nicht.');
 const LEGAL = require('./legal.js');
 const legalPage = (req, t) => page(req, t, LEGAL[t]());
-const LOGIN_TEXT = '';
+const LOGIN_TEXT = 'Noch keinen Zugang? Frag einen Administrator, um einen zu bekommen.';
+// Seite "Passwort ändern" (nur angemeldet)
+function passwordPage(req, sess, state) {
+  const min = sess.role === 'admin' ? 12 : 8;
+  const note = {
+    ok: ['ok', 'Passwort geändert. Auf anderen Geräten wurdest du abgemeldet.'],
+    wrong: ['err', 'Das aktuelle Passwort stimmt nicht.'],
+    short: ['err', `Das neue Passwort braucht mindestens ${min} Zeichen.`],
+    mismatch: ['err', 'Die beiden neuen Passwörter sind nicht gleich.'],
+    same: ['err', 'Das neue Passwort muss sich vom aktuellen unterscheiden.'],
+    limit: ['err', 'Zu viele Versuche. Bitte in 10 Minuten erneut versuchen.']
+  }[state];
+  return page(req, 'Passwort ändern', `<div class="box"><h1>Passwort ändern</h1><p>Angemeldet als <b>${esc(sess.name)}</b>.</p>${note ? `<div class="${note[0]}">${note[1]}</div>` : ''}
+<form class="panel" method="post" action="/konto/passwort"><label for="cur">Aktuelles Passwort</label><input id="cur" name="current" type="password" autocomplete="current-password" required autofocus>
+<label for="new">Neues Passwort</label><input id="new" name="password" type="password" autocomplete="new-password" minlength="${min}" required>
+<label for="rep">Neues Passwort wiederholen</label><input id="rep" name="repeat" type="password" autocomplete="new-password" minlength="${min}" required>
+<button type="submit">Passwort ändern</button></form><p class="back"><a href="/?hub=1">← Zurück</a></p></div>`, true);
+}
 // Formular "Seite vorschlagen"
 function wishPage(req, value, state) {
   const note = { ok: ['ok', 'Danke, dein Vorschlag ist angekommen.'], known: ['ok', 'Diese Seite ist schon verfügbar.'], bad: ['err', 'Bitte eine Adresse wie beispiel.de eingeben.'], limit: ['err', 'Gerade zu viele Vorschläge. Versuch es später nochmal.'] }[state];
@@ -208,6 +225,24 @@ async function siteApp(req, res, url) {
       return startSession(req, res, 'site', r.userId);
     }
     if (p === '/logout') return endSession(req, res, 'site');
+    if (p === '/konto/passwort') {
+      if (!sess) return redirect(res, '/login');
+      const f = await readForm(req);
+      const cur = (f.get('current') || '').slice(0, 200);
+      const pw = (f.get('password') || '').slice(0, 200);
+      const rep = (f.get('repeat') || '').slice(0, 200);
+      const key = 'pw:' + sess.userId;
+      if (limited(key, 5)) return send(res, 429, passwordPage(req, sess, 'limit'));
+      const u = db.prepare('SELECT pass_hash FROM users WHERE id = ?').get(sess.userId);
+      if (!u || !checkPw(cur, u.pass_hash)) { addFail(key); return send(res, 401, passwordPage(req, sess, 'wrong')); }
+      if (pw !== rep) return send(res, 400, passwordPage(req, sess, 'mismatch'));
+      if (!pwOk(pw, sess.role)) return send(res, 400, passwordPage(req, sess, 'short'));
+      if (pw === cur) return send(res, 400, passwordPage(req, sess, 'same'));
+      db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(hashPw(pw), sess.userId);
+      killSessions(sess.userId, sess.tokenHash);
+      fails.delete(key);
+      return send(res, 200, passwordPage(req, sess, 'ok'));
+    }
     if (p === '/vorschlagen') {
       const value = ((await readForm(req)).get('site') || '').trim().slice(0, 300);
       const key = 'wish:' + clientIp(req);
@@ -232,9 +267,14 @@ async function siteApp(req, res, url) {
     res.setHeader('Cache-Control', 'no-store');
     return send(res, 200, JSON.stringify(sess ? { loggedIn: true, name: sess.name } : { loggedIn: false }), 'application/json');
   }
+  if (p === '/konto/passwort') {
+    if (!sess) return redirect(res, '/login');
+    res.setHeader('Cache-Control', 'no-store');
+    return send(res, 200, passwordPage(req, sess, ''));
+  }
   if (p === '/login') {
     if (sess) return send(res, 200, page(req, 'Angemeldet', `<div class="box center">${content.bannerHtml(true)}<h1>Angemeldet</h1><p>Du bist als <b>${esc(sess.name)}</b> angemeldet.</p>
-<div class="row"><a class="btn" href="/?hub=1">Zur Startseite</a><form method="post" action="/logout"><button class="ghost" type="submit">Abmelden</button></form></div></div>`));
+<div class="row"><a class="btn" href="/?hub=1">Zur Startseite</a><a class="btn ghost" href="/konto/passwort">Passwort ändern</a><form method="post" action="/logout"><button class="ghost" type="submit">Abmelden</button></form></div></div>`));
     return send(res, 200, loginPage(req, 'Anmelden', LOGIN_TEXT));
   }
   if (p === '/vorschlagen') return send(res, 200, wishPage(req, (url.searchParams.get('s') || '').slice(0, 253), ''));
