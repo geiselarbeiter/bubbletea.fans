@@ -155,8 +155,14 @@ async function checkLogin(req, scope) {
   if (limited(k1, 20) || limited(k2, 5)) return { error: 'Zu viele Versuche. Bitte in 10 Minuten erneut versuchen.' };
   const u = db.prepare('SELECT * FROM users WHERE name = ?').get(name);
   const ok = checkPw(pw, u ? u.pass_hash : DUMMY_HASH);
-  const valid = u && ok && u.active && (!u.expires_at || u.expires_at > Date.now()) && (scope !== 'admin' || u.role === 'admin');
+  const valid = u && ok && (scope !== 'admin' || u.role === 'admin');
   if (!valid) { addFail(k1); addFail(k2); return { error: 'Name oder Passwort falsch.' }; }
+  // Kontostatus erst nach richtigem Passwort verraten, sonst ließen sich Namen ausprobieren
+  if (!u.active) return { error: 'Dein Konto ist gesperrt.' };
+  if (u.expires_at && u.expires_at <= Date.now()) {
+    const seit = new Date(u.expires_at).toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' });
+    return { error: `Dein Konto ist seit dem ${seit} ungültig.` };
+  }
   fails.delete(k2);
   return { userId: u.id };
 }
