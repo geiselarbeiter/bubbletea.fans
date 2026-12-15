@@ -1987,6 +1987,22 @@ setTimeout(function(){p("(10 s um)")},10000);
         }
       } catch (e) {}
     }
+    // Seiten mit Bot-Schutz (Temu, Roblox ...) vergleichen die Browser-Header mit der Kennung: ein Chrome ohne sec-ch-ua / sec-fetch-* gilt als Bot (403).
+    // Für diese Seiten kommen die Client-Hints und die Sprache des echten Browsers mit, und sec-fetch-site wird so gesetzt, wie ein echter Browser es täte
+    // (der Browser sieht hier ja immer "same-origin" zum Proxy, nicht zur Zielseite).
+    if (REAL_UA_HOSTS.test(target.hostname)) {
+      for (const [k, v] of Object.entries(req.headers)) if (/^sec-ch-ua(-.+)?$/i.test(k)) headers[k] = v;
+      if (req.headers["accept-language"]) headers["accept-language"] = req.headers["accept-language"];
+      if (!isNav && !isWorker) {
+        try {
+          const ro = new URL(headers.referer).origin;
+          const reg = (h) => h.split(".").slice(-2).join(".");
+          headers["sec-fetch-mode"] = req.headers["sec-fetch-mode"] || "cors";
+          headers["sec-fetch-dest"] = req.headers["sec-fetch-dest"] || "empty";
+          headers["sec-fetch-site"] = ro === target.origin ? "same-origin" : reg(new URL(ro).hostname) === reg(target.hostname) ? "same-site" : "cross-site";
+        } catch (e) {}
+      }
+    }
     // Eigene Header der Seite (x-csrf-token, x-requested-with, ...) durchreichen – ohne identifizierende Header
     for (const [k, v] of Object.entries(req.headers)) {
       if (k in headers || DROP_REQ.test(k)) continue;
