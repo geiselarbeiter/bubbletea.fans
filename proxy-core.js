@@ -1108,11 +1108,35 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
     }
   } catch (e) {}
 
+  // Nach einem Neuladen darauf hinweisen (nur wenn die Seite sich wiederholt neu lädt)
+  if (isTop) {
+    try {
+      var pl = JSON.parse(sessionStorage.getItem("hhh_rl") || "{}");
+      if (pl.u === location.href && pl.t && pl.t.length >= 2 && Date.now() - pl.t[pl.t.length - 1] < 20000) {
+        console.warn("[Proxy] Diese Seite wurde gerade neu geladen (" + pl.t.length + "x in 20 s).");
+      }
+    } catch (e) {}
+  }
+
   // __hhhNavFix: Weiterleitungen per JS (location.href = ..., top.location, ...) zurück in den Proxy holen
   try {
     if (window.navigation && navigation.addEventListener) {
       navigation.addEventListener("navigate", function (e) {
         try {
+          // Neuladen-Schleife: lädt die oberste Seite sich selbst mehr als 3x in 20 s neu, wird das weitere Neuladen angehalten
+          // (sonst kommt man nicht zur Konsole, und der Abbruch reißt laufende Abfragen mit). Die Konsole bleibt dadurch erreichbar.
+          if (isTop && !e.hashChange && !e.destination.sameDocument && (e.navigationType === "reload" || e.destination.url === location.href)) {
+            var rnow = Date.now(), rcu = location.href;
+            var rl = JSON.parse(sessionStorage.getItem("hhh_rl") || "{}");
+            var rts = (rl.u === rcu && rl.t ? rl.t : []).filter(function (x) { return rnow - x < 20000; });
+            rts.push(rnow);
+            sessionStorage.setItem("hhh_rl", JSON.stringify({ u: rcu, t: rts }));
+            if (rts.length > 3 && e.cancelable) {
+              e.preventDefault();
+              console.error("[Proxy] Neuladen-Schleife angehalten (" + rts.length + "x in 20 s) auf " + real(rcu) + ". Die Seite versucht es von selbst immer wieder; bitte darunter nach Fehlern wie HTTP 403/424 schauen.");
+              return;
+            }
+          }
           if (e.navigationType === "reload" || e.navigationType === "traverse") return;
           if (e.hashChange || e.downloadRequest !== null || e.formData) return;
           if (e.destination.sameDocument || !e.cancelable) return;
