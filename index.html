@@ -90,12 +90,14 @@
 
   .banners{width:100%;max-width:620px}
   .gs{width:100%;max-width:620px}
-  .gs input.search{padding-right:28px}
+  .gs input.search#gq{padding-right:28px}
   .gs-list{margin-top:12px;max-height:min(46vh,430px);overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:4px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:22px;text-align:left}
   .gs-list[hidden],.gs-item[hidden],.gs-empty[hidden]{display:none}
   .gs-item{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;text-decoration:none;color:var(--ink);min-width:0}
   .gs-item:hover,.gs-item:focus-visible{background:var(--bg);outline:1px solid var(--line)}
-  .gs-item i{flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:.85rem;font-weight:600}
+  .gs-item i{position:relative;overflow:hidden;flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:.85rem;font-weight:600}
+  .gs-item i img{position:absolute;inset:0;width:100%;height:100%;padding:7px;object-fit:contain;background:var(--card);opacity:0;transition:opacity .15s}
+  .gs-item i img.ok{opacity:1}
   .gs-item span{min-width:0}
   .gs-item b{display:block;font-weight:500;font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .gs-item small{margin:0}
@@ -395,21 +397,30 @@
   scrim.onclick=function(){open(false)};
   document.addEventListener("keydown",function(e){if(e.key==="Escape")open(false)});
 
-  // Gast-Suche: tippen filtert die Vorschläge, geöffnet wird nur durch Auswählen
-  var gq=$("#gq");
-  if(gq){
+  // Vorschläge: tippen filtert die Liste.
+  // Gäste (Feld #gq): geöffnet wird nur durch Auswählen, Enter tut nichts.
+  // Angemeldete (Feld #url): echte Suchleiste, Enter öffnet die Eingabe wie immer; die Liste ist nur eine Abkürzung.
+  var gq=$("#gq"),member=!gq&&$("#gl")?$("#url"):null,sb=gq||member;
+  if(sb){
     var gl=$("#gl"),items=$$(".gs-item"),ge=$("#ge");
-    var show=function(v){gl.hidden=!v;gq.setAttribute("aria-expanded",v?"true":"false")};
+    var show=function(v){gl.hidden=!v;sb.setAttribute("aria-expanded",v?"true":"false")};
     var filter=function(){
-      var words=gq.value.toLowerCase().split(/\s+/).filter(Boolean),n=0;
+      var words=sb.value.toLowerCase().split(/\s+/).filter(Boolean),n=0;
       items.forEach(function(a){var hit=words.every(function(w){return a.dataset.s.indexOf(w)>=0});a.hidden=!hit;if(hit)n++});
       ge.hidden=n>0;gl.scrollTop=0;show(true);
     };
-    gq.addEventListener("input",filter);
-    gq.addEventListener("focus",filter);
-    gq.addEventListener("click",filter);
-    gq.addEventListener("keydown",function(e){if(e.key==="Enter")e.preventDefault();if(e.key==="Escape")show(false)});
+    sb.setAttribute("aria-controls","gl");sb.setAttribute("aria-expanded","false");
+    sb.addEventListener("input",filter);
+    sb.addEventListener("click",filter);
+    // bei Angemeldeten hat das Feld Autofokus: die Liste soll nicht schon beim Laden der Seite aufklappen
+    if(gq)sb.addEventListener("focus",filter);
+    sb.addEventListener("keydown",function(e){if(e.key==="Enter"&&gq)e.preventDefault();if(e.key==="Escape")show(false)});
     document.addEventListener("click",function(e){if(!$("#gs").contains(e.target))show(false)});
+    // Favicons: erst einblenden, wenn sie wirklich geladen sind (sonst bleibt der Buchstabe stehen)
+    var favOk=function(img){return img.complete&&img.naturalWidth>1};
+    $$(".gs-item img").forEach(function(img){if(favOk(img))img.classList.add("ok")});
+    gl.addEventListener("load",function(e){if(e.target.tagName==="IMG"&&favOk(e.target))e.target.classList.add("ok")},true);
+    gl.addEventListener("error",function(e){if(e.target.tagName==="IMG")e.target.remove()},true);
   }
 
   apply();

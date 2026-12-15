@@ -358,12 +358,27 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     }
   }
 
+  // Vorschlagsliste: Kreis mit Buchstabe als Platzhalter, darüber das Favicon der Seite.
+  // Das Favicon wird über den eigenen Proxy geladen (nicht direkt von der Zielseite oder einem Favicon-Dienst),
+  // und die Seite blendet es erst ein, wenn es wirklich geladen ist.
+  function suggestionList(emptyHtml) {
+    const items = guestSuggestions().map(i => {
+      let fav = '';
+      try { const u = new URL(i.url); fav = `<img src="/p/${u.protocol.slice(0, -1)}/${esc(u.host)}/favicon.ico" alt="" loading="lazy" decoding="async">`; } catch {}
+      return `<a class="gs-item" href="/go?q=${encodeURIComponent(i.url)}" data-s="${esc((i.name + ' ' + i.host + ' ' + i.category).toLowerCase())}"><i>${esc(i.name.charAt(0).toUpperCase())}${fav}</i><span><b>${esc(i.name)}</b><small>${esc(i.host)}</small></span></a>`;
+    }).join('');
+    return `<div class="gs-list" id="gl" hidden>${items}<p class="gs-empty" id="ge" hidden>${emptyHtml}</p></div>`;
+  }
   // Gäste bekommen statt der freien Suchleiste eine Auswahl freigegebener Seiten (Enter tut dort nichts)
   function guestSearch() {
     if (!GUEST) return '<div class="gs"><p class="gs-note">Die Suche ist gerade nicht verfügbar.</p></div>';
-    const items = guestSuggestions().map(i => `<a class="gs-item" href="/go?q=${encodeURIComponent(i.url)}" data-s="${esc((i.name + ' ' + i.host + ' ' + i.category).toLowerCase())}"><i>${esc(i.name.charAt(0).toUpperCase())}</i><span><b>${esc(i.name)}</b><small>${esc(i.host)}</small></span></a>`).join('');
     return `<div class="gs" id="gs"><input class="search" id="gq" type="text" placeholder="Seite suchen und auswählen" autocomplete="off" spellcheck="false" autocapitalize="none" aria-controls="gl" aria-expanded="false">
-<div class="gs-list" id="gl" hidden>${items}<p class="gs-empty" id="ge" hidden>Nichts gefunden. <a href="/vorschlagen">Seite vorschlagen</a></p></div></div>`;
+${suggestionList('Nichts gefunden. <a href="/vorschlagen">Seite vorschlagen</a>')}</div>`;
+  }
+  // Angemeldete behalten die echte Suchleiste (Adresse oder Suchbegriff, Enter öffnet), bekommen aber dieselben Vorschläge dazu
+  function memberSearch(form) {
+    return `<div class="gs" id="gs">${form}
+${suggestionList('Keine passende Vorschlagsseite. Enter öffnet deine Eingabe.')}</div>`;
   }
 
   // Konto-Menü oben rechts: angemeldet = Benutzername mit Menü (Passwort ändern, Abmelden)
@@ -389,6 +404,8 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     if (!ctx.loggedIn) {
       const form = guestSearch();
       html = html.replace(/<!--SEARCH-->[\s\S]*?<!--\/SEARCH-->/, () => form);
+    } else {
+      html = html.replace(/<!--SEARCH-->([\s\S]*?)<!--\/SEARCH-->/, (_, form) => memberSearch(form));
     }
     const banner = content.bannerHtml(ctx.loggedIn);
     return html.replace('<!--BANNER-->', () => (banner ? `<div class="banners">${banner}</div>` : '')).replace('<!--HISTORY-->', () => hist);
