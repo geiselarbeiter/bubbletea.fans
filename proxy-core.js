@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v35: ES-Module mit absoluten Adressen (import … from "https://…", import("https://…"), Import-Maps) laufen über den Proxy statt direkt zur Zielseite ("Importing a module script failed" / CORS); Skripte mit falschem Dateityp werden auch ohne .js-Endung als JavaScript geliefert.
 // Neu in v34: SOCKS-Verbindungsfehler von WARP ("socks Fehler 4") werden bis zu 3x wiederholt statt sofort direkt (gesperrte IP) zu gehen; Websockets stehen im /__dbg?egress=1-Protokoll.
 // Neu in v33: /__dbg?egress=1 zeigt die letzten Anfragen über den SOCKS-Ausgang (Kopfzeilen, Status, Fehlertext).
 // Neu in v32: /__dbg &try=1 probiert Kopfzeilen-Kombinationen durch (welche löst die 403 aus).
@@ -430,6 +431,46 @@ const fixLoc = (js) => {
   if (js.indexOf("location") < 0) return js;
   return js.replace(LOC_RE, LOCX + ".$1").replace(HREF_RE, LOCX + ".href").replace(ASSIGN_RE, LOCX + ".href=").replace(CALL_RE, LOCX + ".$1(");
 };
+// ES-Module mit absoluten Adressen: `import x from "https://…"`, `export * from "https://…"`, `import "https://…"`, `import("https://…")`
+// und Import-Maps holt der Browser sonst direkt von der Zielseite (fremder Ursprung, keine CORS-Header) → "Importing a module script failed".
+// Darum werden diese Adressen (auch //host/…) auf Proxy-Adressen umgeschrieben. Relative Adressen brauchen das nicht (sie lösen gegen die Proxy-Adresse des Skripts auf).
+const IMP_FROM_RE = /((?<![\w$.])(?:import|export)\b[^;'"`()]*?\bfrom\s*)(["'])((?:https?:)?\/\/[^"'\s\\]+)\2/g;
+const IMP_SIDE_RE = /((?<![\w$.])import\s*)(["'])((?:https?:)?\/\/[^"'\s\\]+)\2/g;
+const IMP_DYN_RE = /((?<![\w$.])import\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*)(["'`])((?:https?:)?\/\/[^"'`\s$\\]+)\2/g;
+const MOD_JS_MAX = 8 * 1024 * 1024; // größere JS-Dateien werden nicht zum Umschreiben zwischengespeichert, sondern unverändert durchgereicht
+function rewriteImports(js, base) {
+  if (js.indexOf("//") < 0 || (js.indexOf("import") < 0 && js.indexOf("export") < 0)) return js;
+  const f = (m, pre, q, u) => {
+    try { return pre + q + proxify(new URL(u, base).href) + q; } catch (e) { return m; }
+  };
+  return js.replace(IMP_FROM_RE, f).replace(IMP_SIDE_RE, f).replace(IMP_DYN_RE, f);
+}
+// <script type="importmap">: Werte (und URL-artige Schlüssel/Scopes) auf Proxy-Adressen umschreiben, bare Namen ("three") bleiben
+function rewriteImportMap(txt, base) {
+  try {
+    const urlLike = (k) => /^(?:[a-z][a-z0-9+.-]*:|\/|\.\.?\/)/i.test(k);
+    const mapImports = (o) => {
+      const r = {};
+      for (const [k, v] of Object.entries(o || {})) r[urlLike(k) ? toProxy(k, base) || k : k] = typeof v === "string" ? toProxy(v, base) || v : v;
+      return r;
+    };
+    const j = JSON.parse(txt);
+    if (j.imports) j.imports = mapImports(j.imports);
+    if (j.scopes) {
+      const s = {};
+      for (const [k, v] of Object.entries(j.scopes)) s[toProxy(k, base) || k] = mapImports(v);
+      j.scopes = s;
+    }
+    return JSON.stringify(j).replace(/</g, "\\u003c");
+  } catch (e) { return txt; }
+}
+// Art eines <script>-Blocks anhand seines type-Attributs
+function scriptKind(tag) {
+  const m = /\stype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+  const t = String((m && (m[1] ?? m[2] ?? m[3])) || "").trim().toLowerCase();
+  if (t === "importmap") return "importmap";
+  return !t || t === "module" || /^(?:text|application)\/(?:x-)?(?:java|ecma)script$/.test(t) ? "js" : "other";
+}
 // OAuth & Co.: Adressen, die auf den Proxy selbst zeigen (z. B. redirect_uri), werden auf die echte Adresse der Seite umgeschrieben,
 // sonst lehnt der Login-Server sie ab ("invalid redirect_uri").
 function realOriginOf(req, cookies) {
@@ -1438,9 +1479,10 @@ function rewriteHtml(html, base, topLevel, ck, o) {
   }
 
   // Inhalt von <script>-Blöcken wird NIE verändert (sonst werden Inline-Code/JSON zerstört)
-  const bodies = [];
+  const bodies = [], tags = [];
   html = html.replace(/(<script(?:\s[^>]*)?>)([\s\S]*?)(<\/script\s*>)/gi, (m, o, b, c) => {
     bodies.push(b);
+    tags.push(o);
     return o + PH_O + (bodies.length - 1) + PH_C + c;
   });
 
@@ -1510,7 +1552,12 @@ function rewriteHtml(html, base, topLevel, ck, o) {
     html = bodyRe.test(html) ? html.replace(bodyRe, (m) => m + pill) : html + pill;
   }
 
-  return html.replace(new RegExp(`${PH_O}(\\d+)${PH_C}`, "g"), (m, i) => (FIXLOC ? fixLoc(bodies[i]) : bodies[i]));
+  return html.replace(new RegExp(`${PH_O}(\\d+)${PH_C}`, "g"), (m, i) => {
+    const kind = scriptKind(tags[i]);
+    if (kind === "importmap") return rewriteImportMap(bodies[i], rbase);
+    const b = kind === "js" ? rewriteImports(bodies[i], rbase) : bodies[i];
+    return FIXLOC ? fixLoc(b) : b;
+  });
 }
 
 function decodeBuf(buf, type) {
@@ -2076,6 +2123,8 @@ setTimeout(function(){p("(10 s um)")},10000);
       const EXT_MIME = { js: "application/javascript", mjs: "application/javascript", css: "text/css", json: "application/json", wasm: "application/wasm", svg: "image/svg+xml" };
       const em = /\.(js|mjs|css|json|wasm|svg)$/i.exec(target.pathname);
       if (em) type = EXT_MIME[em[1].toLowerCase()];
+      // Module (import/<script type=module>) prüft der Browser streng auf einen JavaScript-Dateityp; wer ein Skript anfordert und "irgendwas" zurückbekommt, bekommt es als JavaScript
+      else if (dest === "script" && upstream.status === 200) type = "application/javascript";
     }
     // fetch/XHR (sec-fetch-dest: empty) bekommen HTML-Antworten unverändert (z. B. skribbl.io: /api/play liefert die Server-Adresse als "text/html"); nur echte Seiten/Frames werden umgeschrieben
     const isHtml = /text\/html|application\/xhtml/i.test(type) && dest !== "empty";
@@ -2101,9 +2150,12 @@ setTimeout(function(){p("(10 s um)")},10000);
     if (NO_JS || cfg.js === false) out["content-security-policy"] = "script-src 'none'; object-src 'none'";
 
     const isFixJs = !isWorkerJs && upstream.status === 200 && req.method === "GET" && !NO_JS && cfg.js !== false && /javascript|ecmascript/i.test(type) && locFix(target.hostname, cfg);
-    if (isHtml || isCss || isWorkerJs || isFixJs) {
+    // JS-Dateien (Skripte, Module, Importe) werden auf absolute import-Adressen geprüft (siehe rewriteImports); große Dateien laufen wie bisher ungeändert im Stream durch
+    const jsLen = parseInt(upstream.headers.get("content-length") || "", 10);
+    const isModJs = !isWorkerJs && !isFixJs && upstream.status === 200 && req.method === "GET" && !req.headers.range && !NO_JS && cfg.js !== false && /javascript|ecmascript/i.test(type) && dest !== "empty" && !(jsLen > MOD_JS_MAX);
+    if (isHtml || isCss || isWorkerJs || isFixJs || isModJs) {
       const buf = Buffer.from(await timeoutAfter(TEXT_BODY_TIMEOUT_MS, upstream.arrayBuffer()));
-      if (buf.length > MAX_TEXT_BYTES) throw new Error("Seite zu groß.");
+      if (buf.length > MAX_TEXT_BYTES && !isModJs) throw new Error("Seite zu groß.");
       let payload;
       if (isHtml) {
         const topLevel = !["iframe", "frame", "embed", "object"].includes(dest);
@@ -2127,13 +2179,19 @@ setTimeout(function(){p("(10 s um)")},10000);
         payload = Buffer.from(rewriteCss(decodeBuf(buf, type), target.href));
         out["content-type"] = "text/css; charset=utf-8";
       } else {
-        payload = Buffer.from(isWorkerJs ? workerPrelude(target.href) + decodeBuf(buf, type) : fixLoc(decodeBuf(buf, type)));
-        out["content-type"] = "application/javascript; charset=utf-8";
+        if (isModJs && buf.length > MOD_JS_MAX) {
+          payload = buf; // unerwartet groß (kein content-length): unverändert weitergeben
+        } else {
+          let js = rewriteImports(decodeBuf(buf, type), target.href);
+          js = isWorkerJs ? workerPrelude(target.href) + js : isFixJs ? fixLoc(js) : js;
+          payload = Buffer.from(js);
+          out["content-type"] = "application/javascript; charset=utf-8";
+        }
         out["cache-control"] = "no-store";
         delete out.etag;
         delete out["last-modified"];
       }
-      if (isFixJs) { if (upstream.headers.get("cache-control")) out["cache-control"] = upstream.headers.get("cache-control"); else delete out["cache-control"]; }
+      if (isFixJs || isModJs) { if (upstream.headers.get("cache-control")) out["cache-control"] = upstream.headers.get("cache-control"); else delete out["cache-control"]; }
       return await sendBuf(req, res, upstream.status, withCookies(out), payload);
     }
 
