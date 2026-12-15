@@ -76,7 +76,8 @@ const UA =
 const ACCEPT_LANG = "en-US,en;q=0.9";
 // Roblox und sein Captcha (Arkose Labs) bekommen die echte Browser-Kennung, weil das Captcha sie mit dem Gerät abgleicht
 // Temu (temu.com, kwcdn.com) ebenso: sein Bot-Schutz (anti-content) rechnet mit der Kennung des echten Browsers und lehnt sonst die API-Abfragen ab, die Seite lädt dann endlos neu
-const REAL_UA_HOSTS = /(^|\.)(roblox\.com|rbxcdn\.com|robloxlabs\.com|arkoselabs\.com|funcaptcha\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn|geo-fs\.com|temu\.com|kwcdn\.com)$/i;
+// TikTok (Anmeldung/Registrierung): sein Risiko-SDK (webmssdk) liest Gerätemerkmale wie Plattform, Grafik und Bildschirm aus und vergleicht sie mit der Kennung; eine vorgetäuschte Kennung passt nicht zum echten Gerät, daher "Maximale Anzahl an Versuchen erreicht"
+const REAL_UA_HOSTS = /(^|\.)(roblox\.com|rbxcdn\.com|robloxlabs\.com|arkoselabs\.com|funcaptcha\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn|geo-fs\.com|temu\.com|kwcdn\.com|tiktok\.com|tiktokcdn\.com|tiktokcdn-eu\.com|tiktokcdn-us\.com|tiktokv\.com|tiktokv\.eu|byteoversea\.com|ibytedtos\.com|ttwstatic\.com|muscdn\.com)$/i;
 const uaFor = (host, req) => (REAL_UA_HOSTS.test(host) && req && req.headers["user-agent"]) || UA;
 
 // Header, die NICHT zur Zielseite weitergereicht werden (Privatsphäre bzw. vom Proxy selbst gesetzt).
