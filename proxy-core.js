@@ -174,7 +174,7 @@ function isPrivateIp(ip) {
 //   EGRESS_SOCKS=127.0.0.1:40000   (Standard; läuft dort nichts, geht es automatisch direkt weiter, EGRESS_SOCKS=off schaltet es aus)
 //   EGRESS_HOSTS=<Regex auf den Hostnamen>
 const EGRESS_SOCKS = process.env.EGRESS_SOCKS === "off" ? "" : process.env.EGRESS_SOCKS || "127.0.0.1:40000";
-const EGRESS_HOSTS = new RegExp(process.env.EGRESS_HOSTS || "(^|\\.)(agar\\.io|miniclippt\\.com|miniclip\\.com|skribbl\\.io|chess\\.com|chesscomfiles\\.com|temu\\.com)$", "i");
+const EGRESS_HOSTS = new RegExp(process.env.EGRESS_HOSTS || "(^|\\.)(agar\\.io|miniclippt\\.com|miniclip\\.com|skribbl\\.io|chess\\.com|chesscomfiles\\.com|temu\\.com|tiktok\\.com)$", "i");
 const useEgress = (hostname) => !!EGRESS_SOCKS && EGRESS_HOSTS.test(hostname);
 function socks5Connect(host, port, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
