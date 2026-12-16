@@ -189,10 +189,39 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
   const isUserNav = req => { const d = req.headers['sec-fetch-dest']; return !d || d === 'document'; };
   const ctxOf = req => { const s = getSession(req, 'site'); return { loggedIn: !!s, admin: !!s && s.role === 'admin', cookie: req.headers.cookie, nav: isUserNav(req) }; };
 
+  /* ---------- Lade-Protokoll /__laden: nur eigene Anfragen von Admins, nur im Arbeitsspeicher, ohne ?-Teil ---------- */
+  const LOADS = [];
+  function track(req, res, path) {
+    const e = { t: Date.now(), path: path.slice(0, 220), dest: req.headers['sec-fetch-dest'] || '?', bytes: 0, end: 0, status: 0, state: 'offen' };
+    LOADS.push(e);
+    if (LOADS.length > 800) LOADS.shift();
+    for (const k of ['write', 'end']) {
+      const orig = res[k];
+      res[k] = function (chunk, ...a) {
+        if (chunk && typeof chunk !== 'function') e.bytes += Buffer.byteLength(chunk);
+        return orig.call(this, chunk, ...a);
+      };
+    }
+    res.on('close', () => { e.end = Date.now(); e.status = res.headersSent ? res.statusCode : 0; e.state = res.writableFinished ? 'fertig' : 'ABGEBROCHEN'; });
+  }
+  function loadReport(res) {
+    const now = Date.now();
+    const line = e => [e.state === 'offen' && res ? 'OFFEN' : e.state, e.status || '-', (e.bytes / 1048576).toFixed(2) + ' MB', (((e.end || now) - e.t) / 1000).toFixed(1) + ' s', e.dest, e.path].join(' | ');
+    const bad = LOADS.filter(e => e.state !== 'fertig' || e.status >= 400);
+    const big = LOADS.filter(e => e.bytes > 500000);
+    const text = ['Stand | Status | Größe | Dauer | Art | Adresse', '', '== Offen, abgebrochen oder Fehler ==', ...bad.map(line), '', '== Große Dateien ==', ...big.map(line), '', '== Letzte 150 ==', ...LOADS.slice(-150).map(line)].join('\n');
+    send(res, 200, text, 'text/plain; charset=utf-8');
+  }
+
   async function handle(req, res, url) {
     const p = url.pathname;
     const ctx = ctxOf(req);
     if (p === '/go') return go(req, res, url, ctx);
+    if (p === '/__laden') {
+      if (!ctx.admin) return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
+      if (url.searchParams.has('neu')) { LOADS.length = 0; return send(res, 200, 'Protokoll geleert. Jetzt das Spiel neu laden.', 'text/plain; charset=utf-8'); }
+      return loadReport(res);
+    }
     if (p === '/__dbg' && !ctx.admin) return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
     const m = PROXY_RE.exec(p);
     if (m) {
@@ -204,6 +233,7 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     req.hhhBar = { ...theme.prefs(req.headers.cookie), guest: !ctx.loggedIn };
     if (!ctx.loggedIn) req.hhhBar.items = guestSuggestions().map(i => [i.name, i.host, i.url]);
     res.removeHeader('X-Content-Type-Options'); // der Kern liefert Skripte mit falschem Dateityp bewusst ohne nosniff
+    if (ctx.admin && m) track(req, res, p);
     als.run(ctx, () => { core.emit('request', req, res); });
   }
   function upgrade(req, socket, head) {
