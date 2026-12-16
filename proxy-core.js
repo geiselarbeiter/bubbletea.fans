@@ -1249,6 +1249,7 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
     [HTMLImageElement, "src"], [HTMLScriptElement, "src"], [HTMLLinkElement, "href"],
     [HTMLAnchorElement, "href"], [HTMLIFrameElement, "src"], [HTMLSourceElement, "src"],
     [HTMLMediaElement, "src"], [HTMLEmbedElement, "src"], [HTMLFormElement, "action"],
+    [HTMLBaseElement, "href"], // Spiele setzen <base href> per Skript, sonst laufen alle Spieldateien am Proxy vorbei
   ].forEach(function (p) {
     var d = Object.getOwnPropertyDescriptor(p[0].prototype, p[1]);
     if (!d || !d.set) return;
