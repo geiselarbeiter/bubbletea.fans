@@ -1,4 +1,7 @@
-// bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// bubbletea.fans – Web-Proxy v41 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v41: echte Browser-Kopfzeilen in Chrome-Reihenfolge (sec-ch-ua, sec-fetch-*, priority, zstd), echte Kennung des Clients
+//   statt Attrappe, TLS-/HTTP2-Fingerprint über curl-impersonate, cf_clearance über Solver, Ausgang mit Auth und automatischem
+//   Rückfall, DNS-Zwischenspeicher, Rückfall auf Node-Abruf wenn curl fehlt oder scheitert.
 // Neu in v40: /__dbg?egress=1 zeigt zu jeder Anfrage die Cookie-NAMEN (nie die Werte) und den Sitzungsstatus (bekannt/neu, Cookies im Speicher).
 // Neu in v39: pokerpatio.com läuft standardmäßig über den SOCKS-Ausgang (WARP): die Registrierung (POST /signup) wurde von der Server-IP mit 404 abgelehnt. Ohne WARP geht es direkt weiter.
 // Neu in v38: pokerpatio.com bekommt die echte Browser-Kennung samt Client-Hints/sec-fetch (Registrierung: POST /signup lieferte 404); Fehlerzeilen in der Konsole nennen den Server (Server-Name, cf-ray), der den Fehler geliefert hat.
@@ -49,7 +52,14 @@
 //   ALLOW_WEBRTC=1       WebRTC erlauben (verrät sonst die echte IP, daher standardmäßig aus)
 //   RATE_LIMIT=6000      Max. Anfragen pro Minute und IP
 //   LOG=1                Fehler mit Adresse ins Log schreiben (Standard: keine Protokolle)
+//   EGRESS_SOCKS=off     Ausgang ganz abschalten
+//   EGRESS_SOCKS_AUTH=…  Benutzer:Passwort für den SOCKS-Ausgang (Wohn-IP-Anbieter)
+//   EGRESS_AUTO=0        kein automatischer Rückfall auf den Ausgang bei Bot-Schutz
+//   CURL_IMPERSONATE=…   Pfad zum curl-impersonate-Binary (Standard: /usr/local/bin/curl_chrome116)
+//   IMPOSTER=0           immer über Node abrufen, ohne curl-impersonate
+//   CAPSOLVER_KEY=…      Schlüssel für das Lösen von Cloudflare-Prüfungen
 const http = require("http");
+const httpsMod = require("https");
 const fs = require("fs");
 const tlsMod = require("tls");
 const dns = require("dns").promises;
@@ -59,6 +69,7 @@ const theme = require("./theme.js");
 const crypto = require("crypto");
 const { Readable } = require("stream");
 const { promisify } = require("util");
+const { spawn } = require("child_process");
 const gzip = promisify(zlib.gzip);
 
 const NAME = "bubbletea.fans";
@@ -76,20 +87,37 @@ const LOG = process.env.LOG === "1";
 const ALLOW_PRIVATE = process.env.ALLOW_PRIVATE === "1"; // nur für lokale Tests!
 const log = (...a) => { if (LOG) console.log(...a); };
 
-// Einheitliche, unauffällige Browser-Kennung (keine Daten des echten Browsers an Zielseiten)
-const UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+// Die echte Kennung des Clients geht an die Zielseite; die Werte hier sind nur der Rückfall, wenn der Client keine schickt.
+// UA, chUa und die Marken müssen zusammenpassen, sonst fällt die Unstimmigkeit auf.
 const ACCEPT_LANG = "en-US,en;q=0.9";
-// Roblox und sein Captcha (Arkose Labs) bekommen die echte Browser-Kennung, weil das Captcha sie mit dem Gerät abgleicht
-// Temu (temu.com, kwcdn.com) ebenso: sein Bot-Schutz (anti-content) rechnet mit der Kennung des echten Browsers und lehnt sonst die API-Abfragen ab, die Seite lädt dann endlos neu
-// PokerPatio (Registrierung): der Server antwortet auf POST /signup mit seiner 404-Seite, wenn die Anfrage nicht wie die eines echten Browsers aussieht
-// TikTok (Anmeldung/Registrierung): sein Risiko-SDK (webmssdk) liest Gerätemerkmale wie Plattform, Grafik und Bildschirm aus und vergleicht sie mit der Kennung; eine vorgetäuschte Kennung passt nicht zum echten Gerät, daher "Maximale Anzahl an Versuchen erreicht"
-const REAL_UA_HOSTS = /(^|\.)(roblox\.com|rbxcdn\.com|robloxlabs\.com|arkoselabs\.com|funcaptcha\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn|geo-fs\.com|temu\.com|kwcdn\.com|pokerpatio\.com|tiktok\.com|tiktokcdn\.com|tiktokcdn-eu\.com|tiktokcdn-us\.com|tiktokv\.com|tiktokv\.eu|byteoversea\.com|ibytedtos\.com|ttwstatic\.com|muscdn\.com|pinterest\.[a-z.]+|pinimg\.com)$/i;
-const uaFor = (host, req) => (REAL_UA_HOSTS.test(host) && req && req.headers["user-agent"]) || UA;
+const CHROME_VER = "141";
+const UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VER}.0.0.0 Safari/537.36`;
+const chUa = (v) => `"Not)A;Brand";v="99", "Google Chrome";v="${v}", "Chromium";v="${v}"`;
+const CF_UA = new Map();      // Host -> Kennung, an cf_clearance gebunden
+const CF_SOLVED = new Map();  // Host -> Zeitstempel
+const CURL = process.env.CURL_IMPERSONATE || "/usr/local/bin/curl_chrome116";
+const CAPSOLVER = process.env.CAPSOLVER_KEY || "";
+const uaFor = (host, req) => CF_UA.get(host) || (req && req.headers["user-agent"]) || UA;
+
+// Registrierbare Domain für sec-fetch-site (Zwei-Etiketten-Endungen wie co.uk beachten)
+const TWO_LABEL = new Set(["co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "or.jp", "ne.jp", "co.kr", "com.br", "com.mx", "com.ar", "co.in", "co.za", "com.tr", "com.cn", "com.tw", "com.hk", "com.sg", "co.il", "com.pl", "com.ua", "co.id", "com.my", "com.ph", "com.vn", "com.eg", "com.sa", "co.ae"]);
+const regDom = (h) => {
+  const p = String(h).split(".");
+  return p.length <= 2 ? h : TWO_LABEL.has(p.slice(-2).join(".")) ? p.slice(-3).join(".") : p.slice(-2).join(".");
+};
+const siteOf = (refOrigin, targetOrigin) => {
+  if (!refOrigin) return "none";
+  if (refOrigin === targetOrigin) return "same-origin";
+  try {
+    return regDom(new URL(refOrigin).hostname) === regDom(new URL(targetOrigin).hostname) ? "same-site" : "cross-site";
+  } catch (e) {
+    return "cross-site";
+  }
+};
 
 // Header, die NICHT zur Zielseite weitergereicht werden (Privatsphäre bzw. vom Proxy selbst gesetzt).
-// Alles andere (z. B. x-csrf-token, x-requested-with, authorization) geht durch.
-const DROP_REQ = /^(host|connection|keep-alive|content-length|transfer-encoding|upgrade|te|trailer|cookie|referer|origin|user-agent|accept-language|accept-encoding|upgrade-insecure-requests|if-.+|range|dnt|sec-.+|cf-.+|x-forwarded-.+|x-real-ip|x-original-.+|x-request-.+|x-client-ip|x-cluster-client-ip|x-envoy-.+|x-render-.+|rndr-.+|fastly-.+|true-client-ip|client-ip|forwarded|via|proxy-.+|expect|priority|purpose|x-hhh-.+)$/i;
+// Alles andere (z. B. x-csrf-token, x-requested-with, authorization, if-none-match) geht durch.
+const DROP_REQ = /^(host|connection|keep-alive|content-length|transfer-encoding|upgrade|te|trailer|cookie|referer|origin|user-agent|accept-language|accept-encoding|upgrade-insecure-requests|range|sec-.+|cf-.+|x-forwarded-.+|x-real-ip|x-original-.+|x-request-.+|x-client-ip|x-cluster-client-ip|x-envoy-.+|x-render-.+|rndr-.+|fastly-.+|true-client-ip|client-ip|forwarded|via|proxy-.+|expect|purpose|x-hhh-.+)$/i;
 // Antwort-Header, die NICHT zum Browser durchgereicht werden (würden den Proxy aushebeln oder sind nutzlos)
 const DROP_RES = /^(set-cookie2?|content-security-policy(-report-only)?|x-frame-options|strict-transport-security|content-encoding|content-length|transfer-encoding|connection|keep-alive|location|access-control-.+|cross-origin-.+|permissions-policy|feature-policy|document-policy|report-to|reporting-endpoints|nel|alt-svc|clear-site-data|origin-agent-cluster|x-content-type-options|referrer-policy|server|via|vary|date|age|expect-ct|link|refresh|accept-ch|critical-ch|www-authenticate|proxy-.+|upgrade|trailer|content-md5|digest|x-powered-by|x-xss-protection)$/i;
 
@@ -176,12 +204,29 @@ function isPrivateIp(ip) {
   const l = ip.toLowerCase();
   return l === "::1" || l === "::" || l.startsWith("fc") || l.startsWith("fd") || l.startsWith("fe80") || l.startsWith("::ffff:");
 }
+const HOST_CACHE = new Map();
+async function assertPublicHost(hostname) {
+  if (ALLOW_PRIVATE) return;
+  const c = HOST_CACHE.get(hostname);
+  if (c && Date.now() - c.t < 60000) {
+    if (c.bad) throw new Error("Zugriff auf interne Adressen ist nicht erlaubt.");
+    return;
+  }
+  const addrs = await dns.lookup(hostname, { all: true });
+  const bad = !addrs.length || addrs.some((a) => isPrivateIp(a.address));
+  HOST_CACHE.set(hostname, { bad, t: Date.now() });
+  if (HOST_CACHE.size > 5000) HOST_CACHE.delete(HOST_CACHE.keys().next().value);
+  if (bad) throw new Error("Zugriff auf interne Adressen ist nicht erlaubt.");
+}
 
-// === Ausgang über SOCKS5 (z. B. Cloudflare WARP im Proxy-Modus) für Seiten, die die Server-IP sperren (agar.io/Miniclip) ===
+// === Ausgang über SOCKS5 (z. B. Cloudflare WARP im Proxy-Modus oder ein Wohn-IP-Anbieter) ===
 //   EGRESS_SOCKS=127.0.0.1:40000   (Standard; läuft dort nichts, geht es automatisch direkt weiter, EGRESS_SOCKS=off schaltet es aus)
+//   EGRESS_SOCKS_AUTH=user:pass    (nur bei Anbietern mit Anmeldung)
 //   EGRESS_HOSTS=<Regex auf den Hostnamen>
 const EGRESS_SOCKS = process.env.EGRESS_SOCKS === "off" ? "" : process.env.EGRESS_SOCKS || "127.0.0.1:40000";
-const EGRESS_HOSTS = new RegExp(process.env.EGRESS_HOSTS || "(^|\\.)(agar\\.io|miniclippt\\.com|miniclip\\.com|skribbl\\.io|chess\\.com|chesscomfiles\\.com|temu\\.com|tiktok\\.com|pokerpatio\\.com|pinterest\\.[a-z.]+|pinimg\\.com|recaptcha\\.net)$", "i");
+const EGRESS_AUTH = process.env.EGRESS_SOCKS_AUTH || "";
+const EGRESS_AUTO = process.env.EGRESS_AUTO !== "0";
+const EGRESS_HOSTS = new RegExp(process.env.EGRESS_HOSTS || "(^|\\.)(agar\\.io|miniclippt\\.com|miniclip\\.com|skribbl\\.io|chess\\.com|chesscomfiles\\.com|temu\\.com|tiktok\\.com|pokerpatio\\.com|pinterest\\.[a-z.]+|pinimg\\.com|recaptcha\\.net|twitch\\.tv|spotify\\.com|discord\\.com|reddit\\.com|medium\\.com|substack\\.com|steampowered\\.com|epicgames\\.com)$", "i");
 const useEgress = (hostname) => !!EGRESS_SOCKS && EGRESS_HOSTS.test(hostname);
 function socks5Connect(host, port, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
@@ -191,17 +236,30 @@ function socks5Connect(host, port, timeoutMs = 8000) {
     const fail = (e) => { if (done) return; done = true; clearTimeout(tm); sock.destroy(); reject(e instanceof Error ? e : new Error(String(e))); };
     const tm = setTimeout(() => fail(new Error("socks timeout")), timeoutMs);
     sock.on("error", fail);
-    sock.once("connect", () => sock.write(Buffer.from([5, 1, 0])));
+    sock.once("connect", () => sock.write(Buffer.from(EGRESS_AUTH ? [5, 2, 0, 2] : [5, 1, 0])));
     const onData = (d) => {
       buf = Buffer.concat([buf, d]);
       if (stage === 0) {
         if (buf.length < 2) return;
-        if (buf[0] !== 5 || buf[1] !== 0) return fail(new Error("socks auth"));
+        if (buf[0] !== 5) return fail(new Error("socks proto"));
+        if (buf[1] === 2) {
+          if (!EGRESS_AUTH) return fail(new Error("socks auth nötig"));
+          const [u, pw] = EGRESS_AUTH.split(":");
+          const ub = Buffer.from(u), pb = Buffer.from(pw || "");
+          buf = buf.subarray(2);
+          return sock.write(Buffer.concat([Buffer.from([1, ub.length]), ub, Buffer.from([pb.length]), pb]));
+        }
+        if (buf[1] !== 0) return fail(new Error("socks auth"));
         buf = buf.subarray(2); stage = 1;
         const hb = Buffer.from(host);
         sock.write(Buffer.concat([Buffer.from([5, 1, 0, 3, hb.length]), hb, Buffer.from([port >> 8, port & 255])]));
+        return;
       }
       if (stage === 1) {
+        if (buf.length < 2) return;
+        buf = buf.subarray(2); stage = 2;
+      }
+      if (stage === 2) {
         if (buf.length < 5) return;
         const need = buf[3] === 1 ? 10 : buf[3] === 4 ? 22 : 7 + buf[4];
         if (buf.length < need) return;
@@ -216,88 +274,159 @@ function socks5Connect(host, port, timeoutMs = 8000) {
     sock.on("data", onData);
   });
 }
-// fetch-ähnlich, aber über den SOCKS-Ausgang; gibt eine echte Response zurück (Inhalt wird entpackt)
-function egressFetch(target, opts) {
-  const { method = "GET", body, headers = {}, signal } = opts || {};
+
+const HAVE_CURL = (() => {
+  if (process.env.IMPOSTER === "0") return false;
+  try { fs.accessSync(CURL, fs.constants.X_OK); return true; } catch (e) { return false; }
+})();
+if (!HAVE_CURL) console.warn(`[WARN] ${CURL} fehlt oder ist nicht ausführbar – Abruf läuft über Node (kein Browser-Fingerprint).`);
+
+// Rückfall ohne curl: Nodes eigener TLS-Client, schlechterer Fingerprint, aber funktionsfähig
+function nodeFetch(target, opts) {
   return new Promise((resolve, reject) => {
-    const secure = target.protocol === "https:";
-    const lib = secure ? require("https") : http;
-    const h = { ...headers, host: target.host };
-    if (!h["accept-encoding"]) h["accept-encoding"] = "gzip, deflate, br";
-    if (body && !h["content-length"]) h["content-length"] = Buffer.byteLength(body);
-    const port = Number(target.port) || (secure ? 443 : 80);
-    class SocksAgent extends lib.Agent {
-      createConnection(o, cb) {
-        socks5Connect(target.hostname, port).then(
-          (raw) => cb(null, secure ? tlsMod.connect({ socket: raw, servername: target.hostname, ALPNProtocols: ["http/1.1"] }) : raw),
-          (e) => cb(e)
-        );
-      }
-    }
-    const req = lib.request({
-      method, host: target.hostname, port, path: target.pathname + target.search, headers: h,
-      agent: new SocksAgent({ keepAlive: false }),
-    }, (inc) => {
+    const method = (opts && opts.method) || "GET";
+    const lib = target.protocol === "https:" ? httpsMod : http;
+    const r = lib.request(target, { method, headers: (opts && opts.headers) || {} }, (inc) => {
       const hd = new Headers();
-      for (let i = 0; i < inc.rawHeaders.length; i += 2) { try { hd.append(inc.rawHeaders[i], inc.rawHeaders[i + 1]); } catch {} }
-      let stream = inc;
+      for (let i = 0; i < inc.rawHeaders.length; i += 2) { try { hd.append(inc.rawHeaders[i], inc.rawHeaders[i + 1]); } catch (e) {} }
+      let s = inc;
       const enc = String(inc.headers["content-encoding"] || "").toLowerCase();
-      if (enc === "gzip" || enc === "x-gzip") stream = inc.pipe(zlib.createGunzip());
-      else if (enc === "deflate") stream = inc.pipe(zlib.createInflate());
-      else if (enc === "br") stream = inc.pipe(zlib.createBrotliDecompress());
-      if (stream !== inc) { hd.delete("content-encoding"); hd.delete("content-length"); }
+      if (enc === "gzip" || enc === "x-gzip") s = inc.pipe(zlib.createGunzip());
+      else if (enc === "deflate") s = inc.pipe(zlib.createInflate());
+      else if (enc === "br") s = inc.pipe(zlib.createBrotliDecompress());
+      if (s !== inc) { hd.delete("content-encoding"); hd.delete("content-length"); }
       const nobody = method === "HEAD" || [101, 204, 205, 304].includes(inc.statusCode);
-      resolve(new Response(nobody ? null : Readable.toWeb(stream), { status: inc.statusCode, statusText: inc.statusMessage, headers: hd }));
+      resolve(new Response(nobody ? null : Readable.toWeb(s), { status: inc.statusCode, statusText: inc.statusMessage, headers: hd }));
     });
-    req.on("error", reject);
-    if (signal) {
-      const ab = () => req.destroy(signal.reason instanceof Error ? signal.reason : new Error("abort"));
-      if (signal.aborted) ab(); else signal.addEventListener("abort", ab, { once: true });
+    r.on("error", reject);
+    r.setTimeout(30000, () => r.destroy(new Error("timeout")));
+    if (opts && opts.signal) {
+      const ab = () => r.destroy(opts.signal.reason instanceof Error ? opts.signal.reason : new Error("abort"));
+      if (opts.signal.aborted) ab(); else opts.signal.addEventListener("abort", ab, { once: true });
     }
-    req.end(body || undefined);
+    if (opts && opts.body) r.end(opts.body); else r.end();
   });
 }
-// Ersatz für fetch(): Egress-Seiten laufen über SOCKS, bei SOCKS-Fehlern (z. B. WARP aus) direkt
+
+// Abruf über curl-impersonate: echter Chrome-ClientHello, echtes HTTP/2, Chrome-Headerreihenfolge.
+// --compressed entpackt selbst; content-encoding/content-length/transfer-encoding fallen in DROP_RES ohnehin weg.
+function curlFetch(target, opts, proxy) {
+  if (!HAVE_CURL) return nodeFetch(target, opts);
+  return new Promise((resolve, reject) => {
+    const method = (opts && opts.method) || "GET";
+    const args = ["-sS", "--http2", "--compressed", "--max-time", "30", "-i", "-X", method];
+    if (proxy) args.push("--proxy", "socks5h://" + proxy);
+    for (const [k, v] of Object.entries((opts && opts.headers) || {})) {
+      if (/^host$/i.test(k)) continue;
+      args.push("-H", `${k}: ${v}`);
+    }
+    if (opts && opts.body) args.push("--data-binary", "@-");
+    args.push(target.href);
+
+    const p = spawn(CURL, args, { stdio: ["pipe", "pipe", "pipe"] });
+    const chunks = [];
+    let err = "", settled = false;
+    const done = (fn, v) => { if (settled) return; settled = true; fn(v); };
+    p.stderr.on("data", (d) => { if (err.length < 4000) err += d; });
+    p.stdout.on("data", (d) => chunks.push(d));
+    p.on("error", (e) => nodeFetch(target, opts).then((r) => done(resolve, r), () => done(reject, e)));
+    p.on("close", (code) => {
+      if (code !== 0) {
+        const m = "curl " + code + ": " + err.trim().slice(0, 200);
+        return nodeFetch(target, opts).then((r) => done(resolve, r), () => done(reject, new Error(m)));
+      }
+      let buf = Buffer.concat(chunks), raw, status = 0, statusText = "";
+      for (;;) { // 1xx-Blöcke überspringen
+        const end = buf.indexOf("\r\n\r\n");
+        if (end < 0) return done(reject, new Error("curl: keine Kopfzeilen"));
+        raw = buf.subarray(0, end).toString("latin1");
+        buf = buf.subarray(end + 4);
+        const m = /^HTTP\/[\d.]+ (\d{3})(?: (.*))?$/.exec(raw.split("\r\n")[0]);
+        if (!m) return done(reject, new Error("curl: unlesbare Antwort"));
+        status = Number(m[1]); statusText = m[2] || "";
+        if (status >= 200) break;
+      }
+      const hd = new Headers();
+      for (const line of raw.split("\r\n").slice(1)) {
+        const i = line.indexOf(":");
+        if (i <= 0) continue;
+        try { hd.append(line.slice(0, i).trim(), line.slice(i + 1).trim()); } catch (e) {}
+      }
+      const nobody = method === "HEAD" || [101, 204, 205, 304].includes(status);
+      done(resolve, new Response(nobody || !buf.length ? null : buf, { status, statusText, headers: hd }));
+    });
+    if (opts && opts.body) p.stdin.end(opts.body); else p.stdin.end();
+    if (opts && opts.signal) {
+      const ab = () => p.kill("SIGKILL");
+      if (opts.signal.aborted) ab(); else opts.signal.addEventListener("abort", ab, { once: true });
+    }
+  });
+}
+
+// Protokoll der Anfragen über den Ausgang (für /__dbg?egress=1)
 const EGRESS_LOG = [];
 function egressNote(target, opts, how, status, extra) {
   try {
     const h = {};
-    for (const [k, v] of Object.entries((opts && opts.headers) || {})) h[k] = /^cookie$/i.test(k) ? "(" + String(v).length + " Zeichen) Namen: " + String(v).split(/;\s*/).map((x) => x.split("=")[0]).join(",").slice(0, 300) : /^authorization$/i.test(k) ? "(" + String(v).length + " Zeichen)" : String(v).slice(0, 100);
+    for (const [k, v] of Object.entries((opts && opts.headers) || {})) {
+      h[k] = /^cookie$/i.test(k)
+        ? "(" + String(v).length + " Zeichen) Namen: " + String(v).split(/;\s*/).map((x) => x.split("=")[0]).join(",").slice(0, 300)
+        : /^authorization$/i.test(k) ? "(" + String(v).length + " Zeichen)" : String(v).slice(0, 100);
+    }
     EGRESS_LOG.push({ t: new Date().toISOString().slice(11, 19), m: (opts && opts.method) || "GET", u: target.href.slice(0, 160), how, status, h, body: opts && opts.body ? opts.body.length : 0, x: extra || "", n: (opts && opts.note) || "" });
     if (EGRESS_LOG.length > 40) EGRESS_LOG.shift();
-  } catch {}
+  } catch (e) {}
 }
+
+// Cloudflare-Prüfung lösen (Cookie cf_clearance ist an Ausgangs-IP und Kennung gebunden).
+// Über curlFetch, weil proxy.js globalThis.fetch für die Erlaubnisliste abfängt und der Solver sonst eine Sperrseite bekommt.
+async function solveCf(target, sess) {
+  const post = async (url, body) => JSON.parse(await (await curlFetch(new URL(url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: Buffer.from(JSON.stringify({ clientKey: CAPSOLVER, ...body })),
+  }, null)).text());
+  const task = await post("https://api.capsolver.com/createTask", {
+    task: { type: "AntiCloudflareTask", websiteURL: target.href, proxy: "socks5://" + EGRESS_SOCKS },
+  });
+  if (task.errorId) throw new Error("Solver: " + task.errorDescription);
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const r = await post("https://api.capsolver.com/getTaskResult", { taskId: task.taskId });
+    if (r.errorId) throw new Error("Solver: " + r.errorDescription);
+    if (r.status !== "ready") continue;
+    CF_UA.set(target.hostname, r.solution.userAgent);
+    storeCookies(sess, target.hostname, Object.entries(r.solution.cookies || {}).map(([k, v]) => `${k}=${v}; Path=/; Domain=${target.hostname}`));
+    CF_SOLVED.set(target.hostname, Date.now());
+    return;
+  }
+  throw new Error("Solver: Zeitüberschreitung");
+}
+
 async function upFetch(target, opts) {
   if (useEgress(target.hostname)) {
-    // WARP meldet gelegentlich einzelne Verbindungsfehler ("socks Fehler 4" = Host nicht erreichbar): bis zu 3 Versuche über WARP,
-    // erst danach (oder wenn WARP gar nicht läuft) geht es direkt weiter. Wiederholt wird nur beim Verbindungsaufbau, bevor Daten gesendet wurden.
+    // WARP meldet gelegentlich einzelne Verbindungsfehler ("socks Fehler 4"): bis zu 3 Versuche über den Ausgang,
+    // erst danach geht es direkt weiter.
     for (let i = 1; i <= 3; i++) {
       try {
-        const r = await egressFetch(target, opts);
+        const r = await curlFetch(target, opts, EGRESS_SOCKS);
         let x = "";
-        if (r.status >= 400) { try { x = (await r.clone().text()).replace(/\s+/g, " ").slice(0, 160); } catch {} }
+        if (r.status >= 400) { try { x = (await r.clone().text()).replace(/\s+/g, " ").slice(0, 160); } catch (e) {} }
         egressNote(target, opts, "socks" + (i > 1 ? " (Versuch " + i + ")" : ""), r.status, x);
         return r;
       } catch (e) {
         const m = String((e && e.message) || e);
         egressNote(target, opts, "socks-fehler" + (i > 1 ? " (Versuch " + i + ")" : ""), 0, m);
-        const retry = /^socks (Fehler|timeout)/i.test(m) && i < 3 && !(opts && opts.signal && opts.signal.aborted);
-        if (retry) { await new Promise((r) => setTimeout(r, 250 * i)); continue; }
-        if (!/^socks|ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH/i.test(m)) throw e;
+        if (/curl (5|6|7|28|35|55)/i.test(m) && i < 3 && !(opts && opts.signal && opts.signal.aborted)) {
+          await new Promise((r) => setTimeout(r, 250 * i));
+          continue;
+        }
         log("[EGRESS] SOCKS nicht nutzbar, gehe direkt:", m);
         break;
       }
     }
   }
-  return fetch(target, opts);
-}
-
-async function assertPublicHost(hostname) {
-  if (ALLOW_PRIVATE) return;
-  const addrs = await dns.lookup(hostname, { all: true });
-  if (!addrs.length || addrs.some((a) => isPrivateIp(a.address))) {
-    throw new Error("Zugriff auf interne Adressen ist nicht erlaubt.");
-  }
+  return curlFetch(target, opts, null);
 }
 
 const sha = (s) => crypto.createHash("sha256").update(s).digest();
@@ -443,7 +572,7 @@ const fixLoc = (js) => {
 const IMP_FROM_RE = /((?<![\w$.])(?:import|export)\b[^;'"`()]*?\bfrom\s*)(["'])((?:https?:)?\/\/[^"'\s\\]+)\2/g;
 const IMP_SIDE_RE = /((?<![\w$.])import\s*)(["'])((?:https?:)?\/\/[^"'\s\\]+)\2/g;
 const IMP_DYN_RE = /((?<![\w$.])import\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*)(["'`])((?:https?:)?\/\/[^"'`\s$\\]+)\2(?=\s*[,)])/g;
-const MOD_JS_MAX = 8 * 1024 * 1024; // größere JS-Dateien werden nicht zum Umschreiben zwischengespeichert, sondern unverändert durchgereicht
+const MOD_JS_MAX = 2 * 1024 * 1024; // größere JS-Dateien werden nicht zum Umschreiben zwischengespeichert, sondern unverändert durchgereicht
 // Dynamische Importe mit berechneter Adresse (import(CDN + pfad), import(url), import(`${base}/x.js`)) kennt man erst zur Laufzeit:
 // Das Argument läuft durch __hhhS (Seiten-Shim bzw. Worker-Vorspann), das absolute und /-Adressen auf Proxy-Adressen umbiegt und alles andere unverändert lässt.
 // Das eigentliche import() bleibt an Ort und Stelle, relative Adressen lösen also weiter gegen das aufrufende Modul auf.
@@ -537,8 +666,8 @@ function scriptKind(tag) {
 // OAuth & Co.: Adressen, die auf den Proxy selbst zeigen (z. B. redirect_uri), werden auf die echte Adresse der Seite umgeschrieben,
 // sonst lehnt der Login-Server sie ab ("invalid redirect_uri").
 function realOriginOf(req, cookies) {
-  try { const m = PROXY_PATH_RE.exec(new URL(req.headers.referer || "").pathname); if (m) return validOrigin(`${m[1]}://${m[2]}`); } catch {}
-  try { if (cookies.hhh_t) return validOrigin(decodeURIComponent(cookies.hhh_t)); } catch {}
+  try { const m = PROXY_PATH_RE.exec(new URL(req.headers.referer || "").pathname); if (m) return validOrigin(`${m[1]}://${m[2]}`); } catch (e) {}
+  try { if (cookies.hhh_t) return validOrigin(decodeURIComponent(cookies.hhh_t)); } catch (e) {}
   return null;
 }
 const OAUTH_KEYS = ["redirect_uri", "redirect_url", "post_logout_redirect_uri", "return_to", "returnTo", "callback_url", "redirectUri", "redirect"];
@@ -556,12 +685,12 @@ function fixOauth(target, req, cookies) {
       if (pm) real = `${pm[1]}://${pm[2]}${pm[3] || "/"}${pm[4] || ""}`;
       else { const ro = realOriginOf(req, cookies); if (ro) real = ro + ru.pathname + ru.search; }
       if (real) target.searchParams.set(k, real);
-    } catch {}
+    } catch (e) {}
   }
 }
 function readCfg(raw) {
   let j = {};
-  try { j = JSON.parse(decodeURIComponent(raw || "")) || {}; } catch {}
+  try { j = JSON.parse(decodeURIComponent(raw || "")) || {}; } catch (e) {}
   const o = {};
   if (typeof j.se === "string" && SEARCH[j.se]) o.se = j.se;
   if (j.start === "home") o.start = "home";
@@ -615,6 +744,7 @@ setInterval(() => {
   const now = Date.now();
   for (const [k, s] of SESSIONS) if (now - s.t > 2 * 3600 * 1000) SESSIONS.delete(k);
   for (const [k, b] of buckets) if (now - b.t > 60000) buckets.delete(k);
+  for (const [k, c] of HOST_CACHE) if (now - c.t > 120000) HOST_CACHE.delete(k);
 }, 60000).unref();
 
 const hostMatch = (host, c) => (c.hostOnly ? host === c.domain : host === c.domain || host.endsWith("." + c.domain));
@@ -661,7 +791,7 @@ function toProxy(v, base) {
   try {
     const u = new URL(v, base);
     return /^https?:$/.test(u.protocol) ? proxify(u.href) : null;
-  } catch {
+  } catch (e) {
     return null;
   }
 }
@@ -730,6 +860,7 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
   }
 
   // --- Privatsphäre: keine IP-/Geräte-/Standortdaten an Zielseiten ---
+  // userAgent, platform, vendor und userAgentData bleiben die des echten Browsers, damit sie zu user-agent und sec-ch-ua passen.
   if (!WEBRTC) {
     ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCSessionDescription", "RTCIceCandidate"].forEach(function (k) {
       try { Object.defineProperty(window, k, { value: undefined, configurable: true, writable: true }); } catch (e) {}
@@ -747,22 +878,6 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
     if ("getBattery" in navigator) Object.defineProperty(Navigator.prototype, "getBattery", { value: undefined, configurable: true });
     Object.defineProperty(Navigator.prototype, "language", { get: function () { return LANG || "en-US"; }, configurable: true });
     var LANGS = Object.freeze(LANG ? [LANG, LANG.split("-")[0]] : ["en-US", "en"]);
-    try {
-      if (UA0) {
-        var uaV = (/Chrome\/(\d+)/.exec(UA0) || [])[1] || "124";
-        var uaD = function (k, v) { Object.defineProperty(Navigator.prototype, k, { get: function () { return v; }, configurable: true }); };
-        uaD("userAgent", UA0);
-        uaD("appVersion", UA0.replace(/^Mozilla\//, ""));
-        uaD("platform", "Win32");
-        uaD("vendor", "Google Inc.");
-        var uaB = [{ brand: "Chromium", version: uaV }, { brand: "Google Chrome", version: uaV }, { brand: "Not-A.Brand", version: "99" }];
-        uaD("userAgentData", {
-          brands: uaB, mobile: false, platform: "Windows",
-          getHighEntropyValues: function () { return Promise.resolve({ brands: uaB, mobile: false, platform: "Windows", platformVersion: "10.0.0", architecture: "x86", bitness: "64", model: "", uaFullVersion: uaV + ".0.0.0" }); },
-          toJSON: function () { return { brands: uaB, mobile: false, platform: "Windows" }; },
-        });
-      }
-    } catch (e2) {}
     Object.defineProperty(Navigator.prototype, "languages", { get: function () { return LANGS; }, configurable: true });
   } catch (e) {}
 
@@ -1121,7 +1236,6 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
         wso.addEventListener("error", function () { rep("error", ["WebSocket-Fehler: " + a.href]); });
       } catch (x) {}
       return wso;
-      return p === undefined ? new OWS(pu) : new OWS(pu, p);
     };
     PWS.prototype = OWS.prototype;
     ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].forEach(function (k) { PWS[k] = OWS[k]; });
@@ -1613,10 +1727,10 @@ function rewriteHtml(html, base, topLevel, ck, o) {
 
   // Inhalt von <script>-Blöcken wird NIE verändert (sonst werden Inline-Code/JSON zerstört)
   const bodies = [], tags = [];
-  html = html.replace(/(<script(?:\s[^>]*)?>)([\s\S]*?)(<\/script\s*>)/gi, (m, o, b, c) => {
+  html = html.replace(/(<script(?:\s[^>]*)?>)([\s\S]*?)(<\/script\s*>)/gi, (m, o2, b, c) => {
     bodies.push(b);
-    tags.push(o);
-    return o + PH_O + (bodies.length - 1) + PH_C + c;
+    tags.push(o2);
+    return o2 + PH_O + (bodies.length - 1) + PH_C + c;
   });
 
   // <base href> der Seite: Adressen werden ab dort aufgelöst und das Tag kommt als Proxy-Adresse wieder rein,
@@ -1665,7 +1779,7 @@ function rewriteHtml(html, base, topLevel, ck, o) {
   const j = JSON.stringify(base).replace(/</g, "\\u003c");
   const ckJ = JSON.stringify(ck || "").replace(/</g, "\\u003c");
   let inject = (SPOOF && !NO_JS && topLevel ? `<script>try{var u=new URL(${j});history.replaceState(history.state,"",u.pathname+u.search+location.hash);}catch(e){}</script>` : "") + `<title data-hhh>${NAME}</title><link rel="icon" type="image/png" data-hhh href="${FAVICON}"><link rel="shortcut icon" type="image/png" data-hhh href="${FAVICON}">`;
-  if (!NO_JS) inject += `<script>(${SHIM_SRC})(${j},${SPOOF},${JSON.stringify(NAME)},${ALLOW_WEBRTC},${ckJ},${JSON.stringify(REAL_UA_HOSTS.test(new URL(base).hostname) ? "" : UA)},${JSON.stringify(o.lang || "en-US")});</script>`;
+  if (!NO_JS) inject += `<script>(${SHIM_SRC})(${j},${SPOOF},${JSON.stringify(NAME)},${ALLOW_WEBRTC},${ckJ},${JSON.stringify(o.ua || UA)},${JSON.stringify(o.lang || "en-US")});</script>`;
   if (topLevel && !NO_JS) inject += `<script>(${BAR_SRC})(${j},${JSON.stringify(o.bar || {}).replace(/</g, "\\u003c")});</script>`;
 
   if (topLevel && o.zoom && o.zoom !== 100) inject += `<style data-hhh>body{zoom:${o.zoom / 100}}</style>`;
@@ -1696,7 +1810,7 @@ function rewriteHtml(html, base, topLevel, ck, o) {
 function decodeBuf(buf, type) {
   let cs = (/charset=["']?([\w-]+)/i.exec(type || "") || [])[1];
   if (!cs) cs = (/<meta[^>]+charset=["']?([\w-]+)/i.exec(buf.subarray(0, 2048).toString("latin1")) || [])[1];
-  try { return new TextDecoder(cs || "utf-8").decode(buf); } catch { return buf.toString("utf8"); }
+  try { return new TextDecoder(cs || "utf-8").decode(buf); } catch (e) { return buf.toString("utf8"); }
 }
 
 // Weiterleitung auf die zuletzt geöffnete Seite dieses Tabs (window.name) – sonst Startseite
@@ -1716,7 +1830,7 @@ const ERR_KINDS = {
   refused: ["Verbindung abgelehnt", "Der Server nimmt gerade keine Verbindungen an."],
   reset: ["Verbindung abgebrochen", "Die Verbindung wurde mittendrin unterbrochen."],
   tls: ["Sicherheitsproblem", "Das Zertifikat der Seite ist ungültig oder die verschlüsselte Verbindung kam nicht zustande."],
-  bot: ["Bot-Schutz", ""],
+  bot: ["Bot-Schutz", "Die Seite lässt Rechenzentren nicht durch. Über den Ausgang (WARP oder Wohn-IP) klappt es oft."],
   private: ["Gesperrt", "Interne und private Adressen sind aus Sicherheitsgründen nicht erlaubt."],
   big: ["Zu groß", "Diese Seite ist für den Proxy zu groß."],
   rate: ["Langsam, langsam", "Von dieser Verbindung kamen zu viele Anfragen. Warte kurz und versuch es dann erneut."],
@@ -1743,7 +1857,7 @@ function histRead(raw) {
   try {
     const a = JSON.parse(decodeURIComponent(raw || ""));
     return Array.isArray(a) ? a.filter((e) => e && typeof e.u === "string").slice(0, HIST_MAX) : [];
-  } catch { return []; }
+  } catch (e) { return []; }
 }
 function histAdd(list, url, title) {
   const u = url.length > 200 ? url.split(/[?#]/)[0] : url;
@@ -1759,14 +1873,14 @@ function histHtml(raw) {
       const x = new URL(e.u);
       if (!/^https?:$/.test(x.protocol)) return "";
       return `<a class="row" href="${esc(proxify(x.href))}"><b>${esc(e.t || x.host)}</b><span>${esc(x.host)}</span></a>`;
-    } catch { return ""; }
+    } catch (e) { return ""; }
   }).join("");
   if (!items) return "";
   return `<div class="hist"><div class="hist-h"><span>Zuletzt besucht</span><a href="/__clear">Löschen</a></div>${items}</div>`;
 }
 
 function validOrigin(o) {
-  try { const u = new URL(o); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; }
+  try { const u = new URL(o); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch (e) { return null; }
 }
 
 function fallback(req, res, cookies) {
@@ -1781,9 +1895,9 @@ function fallback(req, res, cookies) {
   try {
     const m = PROXY_PATH_RE.exec(new URL(req.headers.referer || "").pathname);
     if (m) origin = validOrigin(`${m[1]}://${m[2]}`);
-  } catch {}
+  } catch (e) {}
   if (!origin && cookies.hhh_t) {
-    try { origin = validOrigin(decodeURIComponent(cookies.hhh_t)); } catch {}
+    try { origin = validOrigin(decodeURIComponent(cookies.hhh_t)); } catch (e) {}
   }
   if (origin) {
     res.writeHead(307, { location: proxify(origin + req.url) });
@@ -1805,7 +1919,7 @@ function outgoingReferer(req, target, cookies) {
       const real = new URL(`${m[1]}://${m[2]}${m[3] || "/"}${m[4] || ""}`);
       return real.origin === target.origin ? real.origin + real.pathname : real.origin + "/";
     }
-  } catch {}
+  } catch (e) {}
   return target.origin + "/";
 }
 
@@ -1926,7 +2040,7 @@ setTimeout(function(){p("(10 s um)")},10000);
       up.on("error", (e) => { clearTimeout(timer); done("FEHLER: " + e.message); });
       up.once("secureConnect", () => {
         lines.push("Server -> " + hostT + ": TLS ok");
-        up.write("GET " + wsPath + " HTTP/1.1\r\nHost: " + hostT + "\r\nOrigin: " + wsOrigin + "\r\nUser-Agent: " + UA + "\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n\r\n");
+        up.write("GET " + wsPath + " HTTP/1.1\r\nHost: " + hostT + "\r\nOrigin: " + wsOrigin + "\r\nUser-Agent: " + uaFor(hostT, req) + "\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n\r\n");
       });
       up.on("data", (d) => {
         buf += d.toString("latin1");
@@ -2054,7 +2168,7 @@ setTimeout(function(){p("(10 s um)")},10000);
       const t = new URL(reqUrl.searchParams.get("u"));
       const s = SESSIONS.get(cookies.hhh_sid);
       if (s && /^https?:$/.test(t.protocol)) txt = cookieHeader(s, t, true);
-    } catch {}
+    } catch (e) {}
     res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
     return res.end(txt);
   }
@@ -2074,7 +2188,7 @@ setTimeout(function(){p("(10 s um)")},10000);
         });
         storeCookies(getSession(cookies.hhh_sid), t.hostname, [c], true);
       }
-    } catch {}
+    } catch (e) {}
     res.writeHead(204, { "cache-control": "no-store" });
     return res.end();
   }
@@ -2100,7 +2214,6 @@ setTimeout(function(){p("(10 s um)")},10000);
   if (cookies.hhh_sid !== sess.id) setCookies.push(cookieStr(req, "hhh_sid", sess.id, null));
   const secure = req.socket.encrypted || req.headers["x-forwarded-proto"] === "https";
   const baseHeaders = {
-    
     "referrer-policy": "same-origin",
     "permissions-policy": "geolocation=(), camera=(), microphone=(), interest-cohort=(), browsing-topics=(), payment=(), usb=()",
   };
@@ -2116,8 +2229,8 @@ setTimeout(function(){p("(10 s um)")},10000);
       const th = target.hostname.toLowerCase();
       if (ph && th.endsWith("." + ph)) {
         let site = "";
-        try { const rm = PROXY_PATH_RE.exec(new URL(req.headers.referer || "").pathname); if (rm) site = rm[2].split(":")[0]; } catch {}
-        if (!site && cookies.hhh_t) { try { site = new URL(decodeURIComponent(cookies.hhh_t)).hostname; } catch {} }
+        try { const rm = PROXY_PATH_RE.exec(new URL(req.headers.referer || "").pathname); if (rm) site = rm[2].split(":")[0]; } catch (e) {}
+        if (!site && cookies.hhh_t) { try { site = new URL(decodeURIComponent(cookies.hhh_t)).hostname; } catch (e) {} }
         if (site && site !== ph) {
           const labels = site.split(".");
           const base = labels.length > 2 ? labels.slice(1).join(".") : site;
@@ -2137,11 +2250,11 @@ setTimeout(function(){p("(10 s um)")},10000);
     // Werbe-/Tracking-Server: sofort blockieren (schneller, privater)
     if (cfg.trk !== false && isTracker(target.hostname)) {
       if (req.headers["sec-fetch-dest"] === "script") {
-      const stub = "/* hhh: blocked */\n";
-      res.writeHead(200, withCookies({ "x-hhh-blocked": "tracker", "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store", "content-length": Buffer.byteLength(stub) }));
-      return res.end(stub);
-    }
-    res.writeHead(403, withCookies({ "x-hhh-blocked": "tracker", "content-length": "0" }));
+        const stub = "/* hhh: blocked */\n";
+        res.writeHead(200, withCookies({ "x-hhh-blocked": "tracker", "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store", "content-length": Buffer.byteLength(stub) }));
+        return res.end(stub);
+      }
+      res.writeHead(204, withCookies({ "x-hhh-blocked": "tracker" }));
       return res.end();
     }
     if (cfg.params !== false) stripTracking(target);
@@ -2166,48 +2279,38 @@ setTimeout(function(){p("(10 s um)")},10000);
       sess.nav.set(key, hits);
       if (sess.nav.size > 50) sess.nav.delete(sess.nav.keys().next().value);
     }
-    const headers = {
-      "user-agent": uaFor(target.hostname, req),
-      accept: req.headers.accept || "*/*",
-      "accept-language": cfg.lang ? cfg.lang + "," + cfg.lang.split("-")[0] + ";q=0.9" : ACCEPT_LANG,
-      referer: outgoingReferer(req, target, cookies),
-      dnt: "1",
-      "sec-gpc": "1",
-    };
+
+    // ---------- Kopfzeilen in der Reihenfolge eines echten Chrome ----------
+    const realUA = req.headers["user-agent"] || UA;
+    const isFF = /Firefox\//.test(realUA);
+    const ver = (/Chrome\/(\d+)/.exec(realUA) || [])[1] || CHROME_VER;
+    const refOrigin = (() => { try { return new URL(outgoingReferer(req, target, cookies)).origin; } catch (e) { return null; } })();
+    const site = isNav && !req.headers.referer ? "none" : siteOf(refOrigin, target.origin);
+
+    const headers = {};
+    if (!isFF) {
+      headers["sec-ch-ua"] = req.headers["sec-ch-ua"] || chUa(ver);
+      headers["sec-ch-ua-mobile"] = req.headers["sec-ch-ua-mobile"] || "?0";
+      headers["sec-ch-ua-platform"] = req.headers["sec-ch-ua-platform"] || '"Windows"';
+    }
     if (isNav) headers["upgrade-insecure-requests"] = "1";
+    headers["user-agent"] = realUA;
+    headers.accept = req.headers.accept || (isNav
+      ? "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+      : "*/*");
+    headers["sec-fetch-site"] = site;
+    headers["sec-fetch-mode"] = isNav ? "navigate" : (req.headers["sec-fetch-mode"] || "cors");
+    if (isNav) headers["sec-fetch-user"] = "?1";
+    headers["sec-fetch-dest"] = isNav ? "document" : (req.headers["sec-fetch-dest"] || "empty");
+    if (site !== "none") headers.referer = outgoingReferer(req, target, cookies);
     if (req.headers.range) headers.range = req.headers.range;
-    if (req.headers.origin || !["GET", "HEAD"].includes(req.method)) {
-      headers.origin = new URL(headers.referer).origin;
+    if (req.headers.origin || !["GET", "HEAD"].includes(req.method) || (!isNav && site === "cross-site")) {
+      headers.origin = refOrigin || target.origin;
     }
-    // fetch/XHR zu einem anderen Host als die Seite: ein echter Browser schickt hier auch bei GET "Origin" und die Sec-Fetch-Header.
-    // Über den Proxy sieht der Browser das als gleiche Adresse und lässt sie weg; manche Server (z. B. agar.io) lehnen das mit 403 ab.
-    if (!isNav && !isWorker && req.headers["sec-fetch-mode"] === "cors") {
-      try {
-        const ro = new URL(headers.referer).origin;
-        if (ro !== target.origin) {
-          if (!headers.origin) headers.origin = ro;
-          headers["sec-fetch-mode"] = "cors";
-          headers["sec-fetch-dest"] = "empty";
-          headers["sec-fetch-site"] = new URL(ro).hostname.split(".").slice(-2).join(".") === target.hostname.split(".").slice(-2).join(".") ? "same-site" : "cross-site";
-        }
-      } catch (e) {}
-    }
-    // Seiten mit Bot-Schutz (Temu, Roblox ...) vergleichen die Browser-Header mit der Kennung: ein Chrome ohne sec-ch-ua / sec-fetch-* gilt als Bot (403).
-    // Für diese Seiten kommen die Client-Hints und die Sprache des echten Browsers mit, und sec-fetch-site wird so gesetzt, wie ein echter Browser es täte
-    // (der Browser sieht hier ja immer "same-origin" zum Proxy, nicht zur Zielseite).
-    if (REAL_UA_HOSTS.test(target.hostname)) {
-      for (const [k, v] of Object.entries(req.headers)) if (/^sec-ch-ua(-.+)?$/i.test(k)) headers[k] = v;
-      if (req.headers["accept-language"]) headers["accept-language"] = req.headers["accept-language"];
-      if (!isNav && !isWorker) {
-        try {
-          const ro = new URL(headers.referer).origin;
-          const reg = (h) => h.split(".").slice(-2).join(".");
-          headers["sec-fetch-mode"] = req.headers["sec-fetch-mode"] || "cors";
-          headers["sec-fetch-dest"] = req.headers["sec-fetch-dest"] || "empty";
-          headers["sec-fetch-site"] = ro === target.origin ? "same-origin" : reg(new URL(ro).hostname) === reg(target.hostname) ? "same-site" : "cross-site";
-        } catch (e) {}
-      }
-    }
+    headers["accept-encoding"] = "gzip, deflate, br, zstd";
+    headers["accept-language"] = cfg.lang ? cfg.lang + "," + cfg.lang.split("-")[0] + ";q=0.9" : ACCEPT_LANG;
+    headers.priority = isNav ? "u=0, i" : "u=1, i";
+
     // Eigene Header der Seite (x-csrf-token, x-requested-with, ...) durchreichen – ohne identifizierende Header
     for (const [k, v] of Object.entries(req.headers)) {
       if (k in headers || DROP_REQ.test(k)) continue;
@@ -2239,8 +2342,8 @@ setTimeout(function(){p("(10 s um)")},10000);
     } finally {
       clearTimeout(timer);
     }
-    if (upstream.headers.get("x-hhh-blocked") && upstream.status === 403) {
-      res.writeHead(403, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-hhh-blocked": "1" });
+    if (upstream.headers.get("x-hhh-blocked")) {
+      res.writeHead(upstream.status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-hhh-blocked": "1" });
       return res.end(Buffer.from(await upstream.arrayBuffer()));
     }
     storeCookies(sess, target.hostname, getSetCookie(upstream.headers));
@@ -2266,12 +2369,25 @@ setTimeout(function(){p("(10 s um)")},10000);
     const isWorkerJs = isWorker && /javascript|ecmascript/i.test(type);
 
     const srv = (upstream.headers.get("server") || "").toLowerCase();
-    if (isHtml && [403, 429, 503].includes(upstream.status) && (upstream.headers.get("cf-mitigated") || srv.includes("cloudflare"))) {
-      throw new Error(
-        `${target.host} blockiert Anfragen von diesem Server (Bot-Schutz, Status ${upstream.status}). ` +
-        "Das lässt sich im Proxy nicht umgehen. Manchmal klappt es, wenn der Proxy von einer privaten Internetverbindung statt aus einem Rechenzentrum läuft."
-      );
+    let cfHit = isHtml && [403, 429, 503].includes(upstream.status) && (upstream.headers.get("cf-mitigated") || srv.includes("cloudflare"));
+
+    // 1. über den Ausgang erneut versuchen, wenn es der erste Durchlauf war
+    if (cfHit && EGRESS_AUTO && EGRESS_SOCKS && !useEgress(target.hostname)) {
+      const r2 = await curlFetch(target, { method: req.method, body, redirect: "manual", signal: ac.signal, headers }, EGRESS_SOCKS).catch(() => null);
+      if (r2 && r2.status < 400) { upstream = r2; cfHit = false; storeCookies(sess, target.hostname, getSetCookie(upstream.headers)); }
     }
+
+    // 2. cf_clearance besorgen (nur für Seitenaufrufe, höchstens alle 10 Minuten je Host)
+    if (cfHit && isNav && CAPSOLVER && EGRESS_SOCKS && Date.now() - (CF_SOLVED.get(target.hostname) || 0) > 600000) {
+      try {
+        await solveCf(target, sess);
+        const r3 = await upFetch(target, { method: req.method, body, redirect: "manual", signal: ac.signal, headers, note: "nach cf_clearance" });
+        if (r3.status < 400) { upstream = r3; cfHit = false; storeCookies(sess, target.hostname, getSetCookie(upstream.headers)); }
+        else { CF_UA.delete(target.hostname); CF_SOLVED.delete(target.hostname); }
+      } catch (e) { log("[CF]", target.hostname, e.message); }
+    }
+
+    if (cfHit) throw new Error(`${target.host} blockiert Anfragen von diesem Server (Bot-Schutz, Status ${upstream.status}).`);
 
     const out = { "content-type": type };
     for (const h of ["content-range", "accept-ranges", "content-disposition", "cache-control", "last-modified", "etag"]) {
@@ -2298,7 +2414,7 @@ setTimeout(function(){p("(10 s um)")},10000);
       if (isHtml) {
         const topLevel = !["iframe", "frame", "embed", "object"].includes(dest);
         const text = decodeBuf(buf, type);
-        payload = Buffer.from(rewriteHtml(text, target.href, topLevel, cookieHeader(sess, target, true), cfg));
+        payload = Buffer.from(rewriteHtml(text, target.href, topLevel, cookieHeader(sess, target, true), { ...cfg, ua: uaFor(target.hostname, req) }));
         out["content-type"] = "text/html; charset=utf-8";
         out["cache-control"] = "no-store";
         delete out.etag;
@@ -2389,7 +2505,7 @@ server.on("upgrade", (req, socket, head) => {
           await assertPublicHost(t2.hostname);
           const h2 = { ...req.headers, host: t2.host, origin: validOrigin(u.searchParams.get("o") || "") || "https://discord.com" };
           for (const k of Object.keys(h2)) if (!/^(host|origin|upgrade|connection|sec-websocket-(key|version|extensions|protocol)|pragma|cache-control)$/i.test(k)) delete h2[k];
-          h2["user-agent"] = UA;
+          h2["user-agent"] = uaFor(t2.hostname, req);
           h2["accept-language"] = ACCEPT_LANG;
           const s2 = SESSIONS.get(parseCookies(req.headers.cookie).hhh_sid);
           const ck2 = s2 ? cookieHeader(s2, new URL(t2.href.replace(/^ws/, "http"))) : "";
@@ -2440,9 +2556,9 @@ server.on("upgrade", (req, socket, head) => {
         }
       }
       const up = viaSocks
-        ? tlsMod.connect({ socket: viaSocks, servername: t.hostname })
+        ? tlsMod.connect({ socket: viaSocks, servername: t.hostname, ALPNProtocols: ["http/1.1"] })
         : secure
-          ? tlsMod.connect({ host: t.hostname, port, servername: t.hostname })
+          ? tlsMod.connect({ host: t.hostname, port, servername: t.hostname, ALPNProtocols: ["http/1.1"] })
           : net.connect(port, t.hostname);
       up.on("error", (e) => { log("[WS-ERR]", t.host, e.message); socket.destroy(); });
       socket.setNoDelay(true);
@@ -2467,7 +2583,7 @@ server.on("upgrade", (req, socket, head) => {
         up.pipe(socket);
         socket.pipe(up);
       });
-    } catch {
+    } catch (e) {
       socket.destroy();
     }
   })();
