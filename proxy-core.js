@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v40: /__dbg?egress=1 zeigt zu jeder Anfrage die Cookie-NAMEN (nie die Werte) und den Sitzungsstatus (bekannt/neu, Cookies im Speicher).
 // Neu in v39: pokerpatio.com läuft standardmäßig über den SOCKS-Ausgang (WARP): die Registrierung (POST /signup) wurde von der Server-IP mit 404 abgelehnt. Ohne WARP geht es direkt weiter.
 // Neu in v38: pokerpatio.com bekommt die echte Browser-Kennung samt Client-Hints/sec-fetch (Registrierung: POST /signup lieferte 404); Fehlerzeilen in der Konsole nennen den Server (Server-Name, cf-ray), der den Fehler geliefert hat.
 // Neu in v37: HTTP-Fehler bei fetch/XHR zeigen in der Konsole die Methode, die Feldnamen der Anfrage (nie die Werte) und Hinweise aus der Antwort (Titel, Fehlertext, JSON) – zur Fehlersuche bei Logins.
@@ -261,8 +262,8 @@ const EGRESS_LOG = [];
 function egressNote(target, opts, how, status, extra) {
   try {
     const h = {};
-    for (const [k, v] of Object.entries((opts && opts.headers) || {})) h[k] = /^(cookie|authorization)$/i.test(k) ? "(" + String(v).length + " Zeichen)" : String(v).slice(0, 100);
-    EGRESS_LOG.push({ t: new Date().toISOString().slice(11, 19), m: (opts && opts.method) || "GET", u: target.href.slice(0, 160), how, status, h, body: opts && opts.body ? opts.body.length : 0, x: extra || "" });
+    for (const [k, v] of Object.entries((opts && opts.headers) || {})) h[k] = /^cookie$/i.test(k) ? "(" + String(v).length + " Zeichen) Namen: " + String(v).split(/;\s*/).map((x) => x.split("=")[0]).join(",").slice(0, 300) : /^authorization$/i.test(k) ? "(" + String(v).length + " Zeichen)" : String(v).slice(0, 100);
+    EGRESS_LOG.push({ t: new Date().toISOString().slice(11, 19), m: (opts && opts.method) || "GET", u: target.href.slice(0, 160), how, status, h, body: opts && opts.body ? opts.body.length : 0, x: extra || "", n: (opts && opts.note) || "" });
     if (EGRESS_LOG.length > 40) EGRESS_LOG.shift();
   } catch {}
 }
@@ -1941,7 +1942,7 @@ setTimeout(function(){p("(10 s um)")},10000);
     if (reqUrl.searchParams.get("egress")) {
       // &egress=1: die letzten Anfragen, die über den SOCKS-Ausgang liefen (agar.io, Miniclip, skribbl.io): gesendete Kopfzeilen und Status
       let o = "Letzte " + EGRESS_LOG.length + " Anfragen über den SOCKS-Ausgang (neueste zuletzt)\n\n";
-      for (const e of EGRESS_LOG) o += e.t + " " + e.m + " " + e.u + "\n  -> " + e.how + " " + e.status + (e.x ? "  " + e.x : "") + (e.body ? "  (Body " + e.body + " B)" : "") + "\n  " + Object.entries(e.h).map(([k, v]) => k + ": " + v).join("\n  ") + "\n\n";
+      for (const e of EGRESS_LOG) o += e.t + " " + e.m + " " + e.u + "\n  -> " + e.how + " " + e.status + (e.x ? "  " + e.x : "") + (e.body ? "  (Body " + e.body + " B)" : "") + (e.n ? "\n  [" + e.n + "]" : "") + "\n  " + Object.entries(e.h).map(([k, v]) => k + ": " + v).join("\n  ") + "\n\n";
       res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
       return res.end(o);
     }
@@ -2233,7 +2234,8 @@ setTimeout(function(){p("(10 s um)")},10000);
     const timer = setTimeout(() => ac.abort(new Error("timeout")), CONNECT_TIMEOUT_MS);
     let upstream;
     try {
-      upstream = await upFetch(target, { method: req.method, body, redirect: "manual", signal: ac.signal, headers });
+      const sidState = !cookies.hhh_sid ? "Browser schickte KEIN hhh_sid" : cookies.hhh_sid === sess.id ? "Sitzung bekannt" : "hhh_sid dem Server unbekannt (neue Sitzung)";
+      upstream = await upFetch(target, { method: req.method, body, redirect: "manual", signal: ac.signal, headers, note: "Sitzung " + sess.id.slice(0, 6) + ": " + sidState + "; Cookies im Speicher: " + sess.jar.length + "; gesendet: " + (ch ? ch.split("; ").length : 0) });
     } finally {
       clearTimeout(timer);
     }
