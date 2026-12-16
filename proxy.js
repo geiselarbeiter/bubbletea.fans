@@ -218,6 +218,10 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     const p = url.pathname;
     const ctx = ctxOf(req);
     if (p === '/go') return go(req, res, url, ctx);
+    if (p === '/__quelle') {
+      if (!ctx.admin) return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
+      return send(res, 200, globalThis.__quelle || 'Noch nichts gemerkt. Erst das Spiel starten.', 'text/plain; charset=utf-8');
+    }
     if (p === '/__laden') {
       if (!ctx.admin) return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
       if (req.method === 'POST') {
