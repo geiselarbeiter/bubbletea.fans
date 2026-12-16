@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v36: dynamische Importe mit berechneter Adresse (import(CDN + pfad), import(`${base}/x.js`)) laufen über __hhhS (Seite und Worker) und damit über den Proxy; import("a" + b) wird nicht mehr halb umgeschrieben.
 // Neu in v35: ES-Module mit absoluten Adressen (import … from "https://…", import("https://…"), Import-Maps) laufen über den Proxy statt direkt zur Zielseite ("Importing a module script failed" / CORS); Skripte mit falschem Dateityp werden auch ohne .js-Endung als JavaScript geliefert.
 // Neu in v34: SOCKS-Verbindungsfehler von WARP ("socks Fehler 4") werden bis zu 3x wiederholt statt sofort direkt (gesperrte IP) zu gehen; Websockets stehen im /__dbg?egress=1-Protokoll.
 // Neu in v33: /__dbg?egress=1 zeigt die letzten Anfragen über den SOCKS-Ausgang (Kopfzeilen, Status, Fehlertext).
@@ -436,14 +437,71 @@ const fixLoc = (js) => {
 // Darum werden diese Adressen (auch //host/…) auf Proxy-Adressen umgeschrieben. Relative Adressen brauchen das nicht (sie lösen gegen die Proxy-Adresse des Skripts auf).
 const IMP_FROM_RE = /((?<![\w$.])(?:import|export)\b[^;'"`()]*?\bfrom\s*)(["'])((?:https?:)?\/\/[^"'\s\\]+)\2/g;
 const IMP_SIDE_RE = /((?<![\w$.])import\s*)(["'])((?:https?:)?\/\/[^"'\s\\]+)\2/g;
-const IMP_DYN_RE = /((?<![\w$.])import\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*)(["'`])((?:https?:)?\/\/[^"'`\s$\\]+)\2/g;
+const IMP_DYN_RE = /((?<![\w$.])import\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)*)(["'`])((?:https?:)?\/\/[^"'`\s$\\]+)\2(?=\s*[,)])/g;
 const MOD_JS_MAX = 8 * 1024 * 1024; // größere JS-Dateien werden nicht zum Umschreiben zwischengespeichert, sondern unverändert durchgereicht
+// Dynamische Importe mit berechneter Adresse (import(CDN + pfad), import(url), import(`${base}/x.js`)) kennt man erst zur Laufzeit:
+// Das Argument läuft durch __hhhS (Seiten-Shim bzw. Worker-Vorspann), das absolute und /-Adressen auf Proxy-Adressen umbiegt und alles andere unverändert lässt.
+// Das eigentliche import() bleibt an Ort und Stelle, relative Adressen lösen also weiter gegen das aufrufende Modul auf.
+function skipStr(js, k) { // k = Index des öffnenden Anführungszeichens; liefert Index des schließenden (oder -1)
+  const q = js[k];
+  for (k++; k < js.length; k++) {
+    const c = js[k];
+    if (c === "\\") k++;
+    else if (c === q) return k;
+    else if (q === "`" && c === "$" && js[k + 1] === "{") { k = skipBraces(js, k + 1); if (k < 0) return -1; }
+    else if (c === "\n" && q !== "`") return -1;
+  }
+  return -1;
+}
+function skipBraces(js, k) { // k = Index von "{"; liefert Index des passenden "}" (oder -1)
+  let d = 0;
+  for (; k < js.length; k++) {
+    const c = js[k];
+    if (c === '"' || c === "'" || c === "`") { k = skipStr(js, k); if (k < 0) return -1; }
+    else if (c === "{") d++;
+    else if (c === "}" && --d === 0) return k;
+  }
+  return -1;
+}
+function importArgEnd(js, open) { // open = Index von "(" nach import; liefert { end, comma } oder null (unklar → nicht anfassen)
+  let d = 0, comma = false;
+  for (let k = open; k < js.length && k < open + 600; k++) {
+    const c = js[k];
+    if (c === '"' || c === "'" || c === "`") { k = skipStr(js, k); if (k < 0) return null; }
+    else if (c === "(" || c === "[" || c === "{") d++;
+    else if (c === ")" || c === "]" || c === "}") { if (--d === 0) return c === ")" ? { end: k, comma } : null; }
+    else if (c === "," && d === 1) comma = true;
+    else if (c === ";" || c === "/" && (js[k + 1] === "/" || js[k + 1] === "*")) return null;
+  }
+  return null;
+}
+const IMP_CALL_RE = /(?<![\w$.])import\s*\(/g;
+const SIMPLE_STR_RE = /^\s*(["'])[^"'\\]*\1\s*$|^\s*`[^`$\\]*`\s*$/;
+function rewriteDynamicImports(js, base) {
+  if (js.indexOf("import") < 0) return js;
+  const B = JSON.stringify(base).replace(/</g, "\\u003c");
+  let out = "", last = 0, m;
+  IMP_CALL_RE.lastIndex = 0;
+  while ((m = IMP_CALL_RE.exec(js))) {
+    const open = m.index + m[0].length - 1;
+    const r = importArgEnd(js, open);
+    if (!r || r.comma) continue;
+    const arg = js.slice(open + 1, r.end);
+    if (!arg.trim() || SIMPLE_STR_RE.test(arg)) continue; // fester Text: schon durch IMP_DYN_RE bzw. nativ richtig
+    if (/^\s*\{/.test(js.slice(r.end + 1, r.end + 40))) continue; // import(x){…} = Methodendefinition, kein Aufruf
+    out += js.slice(last, open + 1) + "(globalThis.__hhhS||function(b,s){return s})(" + B + "," + arg + ")";
+    last = r.end;
+    IMP_CALL_RE.lastIndex = r.end;
+  }
+  return last ? out + js.slice(last) : js;
+}
 function rewriteImports(js, base) {
-  if (js.indexOf("//") < 0 || (js.indexOf("import") < 0 && js.indexOf("export") < 0)) return js;
+  if (js.indexOf("import") < 0 && js.indexOf("export") < 0) return js;
   const f = (m, pre, q, u) => {
     try { return pre + q + proxify(new URL(u, base).href) + q; } catch (e) { return m; }
   };
-  return js.replace(IMP_FROM_RE, f).replace(IMP_SIDE_RE, f).replace(IMP_DYN_RE, f);
+  if (js.indexOf("//") >= 0) js = js.replace(IMP_FROM_RE, f).replace(IMP_SIDE_RE, f).replace(IMP_DYN_RE, f);
+  return rewriteDynamicImports(js, base);
 }
 // <script type="importmap">: Werte (und URL-artige Schlüssel/Scopes) auf Proxy-Adressen umschreiben, bare Namen ("three") bleiben
 function rewriteImportMap(txt, base) {
@@ -629,6 +687,18 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
   var RAWFETCH = window.fetch ? window.fetch.bind(window) : null; // unverändertes fetch (für /__cookie)
   window.__hhhOrigin = REAL.origin;
   window.__hhhURL = B;
+  // Argument eines import(...) mit berechneter Adresse (siehe rewriteDynamicImports): absolute und /-Adressen → Proxy-Adresse, sonst unverändert
+  window.__hhhS = function (b, s) {
+    try {
+      if (typeof s !== "string" && !(s instanceof URL)) return s;
+      var t = String(s);
+      if (/^(?:https?:)?\/\//i.test(t) || (t.charAt(0) === "/" && !/^\/(?:p\/|__)/.test(t))) {
+        var a = new URL(t, b);
+        if (a.origin !== ORIGIN) return px(a.href);
+      }
+    } catch (e) {}
+    return s;
+  };
   try {
     window.__hhhLoc = {
       hostname: REAL.hostname, host: REAL.host, origin: REAL.origin,
@@ -1261,6 +1331,17 @@ function workerMain(B) {
       return u;
     }
   }
+  self.__hhhS = function (b, s) {
+    try {
+      if (typeof s !== "string" && !(s instanceof URL)) return s;
+      var t = String(s);
+      if (/^(?:https?:)?\/\//i.test(t) || (t.charAt(0) === "/" && !/^\/(?:p\/|__)/.test(t))) {
+        var a = new URL(t, b);
+        if (a.origin !== O) return px(a.href);
+      }
+    } catch (e) {}
+    return s;
+  };
   if (self.fetch) {
     var of = self.fetch;
     self.fetch = function (i, o) {
