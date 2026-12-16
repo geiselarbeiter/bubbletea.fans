@@ -90,9 +90,9 @@ const log = (...a) => { if (LOG) console.log(...a); };
 // Die echte Kennung des Clients geht an die Zielseite; die Werte hier sind nur der Rückfall, wenn der Client keine schickt.
 // UA, chUa und die Marken müssen zusammenpassen, sonst fällt die Unstimmigkeit auf.
 const ACCEPT_LANG = "en-US,en;q=0.9";
-const CHROME_VER = "141";
+const CHROME_VER = "116";
 const UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VER}.0.0.0 Safari/537.36`;
-const chUa = (v) => `"Not)A;Brand";v="99", "Google Chrome";v="${v}", "Chromium";v="${v}"`;
+const chUa = (v) => `"Not/A)Brand";v="99", "Google Chrome";v="${v}", "Chromium";v="${v}"`;
 const CF_UA = new Map();      // Host -> Kennung, an cf_clearance gebunden
 const CF_SOLVED = new Map();  // Host -> Zeitstempel
 const CURL = process.env.CURL_IMPERSONATE || "/usr/local/bin/curl_chrome116";
