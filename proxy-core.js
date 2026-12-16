@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v38: pokerpatio.com bekommt die echte Browser-Kennung samt Client-Hints/sec-fetch (Registrierung: POST /signup lieferte 404); Fehlerzeilen in der Konsole nennen den Server (Server-Name, cf-ray), der den Fehler geliefert hat.
 // Neu in v37: HTTP-Fehler bei fetch/XHR zeigen in der Konsole die Methode, die Feldnamen der Anfrage (nie die Werte) und Hinweise aus der Antwort (Titel, Fehlertext, JSON) – zur Fehlersuche bei Logins.
 // Neu in v36: dynamische Importe mit berechneter Adresse (import(CDN + pfad), import(`${base}/x.js`)) laufen über __hhhS (Seite und Worker) und damit über den Proxy; import("a" + b) wird nicht mehr halb umgeschrieben.
 // Neu in v35: ES-Module mit absoluten Adressen (import … from "https://…", import("https://…"), Import-Maps) laufen über den Proxy statt direkt zur Zielseite ("Importing a module script failed" / CORS); Skripte mit falschem Dateityp werden auch ohne .js-Endung als JavaScript geliefert.
@@ -79,8 +80,9 @@ const UA =
 const ACCEPT_LANG = "en-US,en;q=0.9";
 // Roblox und sein Captcha (Arkose Labs) bekommen die echte Browser-Kennung, weil das Captcha sie mit dem Gerät abgleicht
 // Temu (temu.com, kwcdn.com) ebenso: sein Bot-Schutz (anti-content) rechnet mit der Kennung des echten Browsers und lehnt sonst die API-Abfragen ab, die Seite lädt dann endlos neu
+// PokerPatio (Registrierung): der Server antwortet auf POST /signup mit seiner 404-Seite, wenn die Anfrage nicht wie die eines echten Browsers aussieht
 // TikTok (Anmeldung/Registrierung): sein Risiko-SDK (webmssdk) liest Gerätemerkmale wie Plattform, Grafik und Bildschirm aus und vergleicht sie mit der Kennung; eine vorgetäuschte Kennung passt nicht zum echten Gerät, daher "Maximale Anzahl an Versuchen erreicht"
-const REAL_UA_HOSTS = /(^|\.)(roblox\.com|rbxcdn\.com|robloxlabs\.com|arkoselabs\.com|funcaptcha\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn|geo-fs\.com|temu\.com|kwcdn\.com|tiktok\.com|tiktokcdn\.com|tiktokcdn-eu\.com|tiktokcdn-us\.com|tiktokv\.com|tiktokv\.eu|byteoversea\.com|ibytedtos\.com|ttwstatic\.com|muscdn\.com)$/i;
+const REAL_UA_HOSTS = /(^|\.)(roblox\.com|rbxcdn\.com|robloxlabs\.com|arkoselabs\.com|funcaptcha\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn|geo-fs\.com|temu\.com|kwcdn\.com|pokerpatio\.com|tiktok\.com|tiktokcdn\.com|tiktokcdn-eu\.com|tiktokcdn-us\.com|tiktokv\.com|tiktokv\.eu|byteoversea\.com|ibytedtos\.com|ttwstatic\.com|muscdn\.com)$/i;
 const uaFor = (host, req) => (REAL_UA_HOSTS.test(host) && req && req.headers["user-agent"]) || UA;
 
 // Header, die NICHT zur Zielseite weitergereicht werden (Privatsphäre bzw. vom Proxy selbst gesetzt).
@@ -1028,7 +1030,7 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
         try {
           if (r.headers.get("x-hhh-blocked")) rep("warn", ["Vom Proxy blockiert (Werbung/Tracker): " + shown]);
           else if (r.status >= 400) {
-            rep("warn", ["HTTP " + r.status + " " + meth + ": " + shown + (bk ? " · gesendet: " + bk : "") + (r.redirected ? " · nach Weiterleitung: " + real(r.url) : "")]);
+            rep("warn", ["HTTP " + r.status + " " + meth + ": " + shown + (bk ? " · gesendet: " + bk : "") + (r.redirected ? " · nach Weiterleitung: " + real(r.url) : "") + (r.headers.get("x-hhh-up") ? " · Server: " + r.headers.get("x-hhh-up") : "")]);
             // Hinweise aus der Antwort für die Fehlersuche (Fehlertext, Titel, JSON)
             try {
               var rct = r.headers.get("content-type") || "";
@@ -1055,7 +1057,7 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
           if (this.status === 0) rep("error", ["XHR fehlgeschlagen: " + m + " " + shown]);
           else if (this.getResponseHeader("x-hhh-blocked")) rep("warn", ["Vom Proxy blockiert (Werbung/Tracker): " + shown]);
           else if (this.status >= 400) {
-            rep("warn", ["HTTP " + this.status + " " + m + ": " + shown + (this.__hhhBK ? " · gesendet: " + this.__hhhBK : "") + (this.responseURL && this.__hhhSent && this.responseURL !== this.__hhhSent ? " · nach Weiterleitung: " + real(this.responseURL) : "")]);
+            rep("warn", ["HTTP " + this.status + " " + m + ": " + shown + (this.__hhhBK ? " · gesendet: " + this.__hhhBK : "") + (this.responseURL && this.__hhhSent && this.responseURL !== this.__hhhSent ? " · nach Weiterleitung: " + real(this.responseURL) : "") + (this.getResponseHeader("x-hhh-up") ? " · Server: " + this.getResponseHeader("x-hhh-up") : "")]);
             try { var xt = (this.responseType === "" || this.responseType === "text") ? String(this.responseText || "") : ""; if (xt) rep("warn", ["→ Antwort auf " + m + " " + shown + ": " + respHint(xt, this.getResponseHeader("content-type"))]); } catch (e1) {}
           }
         } catch (e) {}
@@ -2276,6 +2278,10 @@ setTimeout(function(){p("(10 s um)")},10000);
     upstream.headers.forEach((v, k) => {
       if (!(k in out) && !DROP_RES.test(k)) out[k] = v;
     });
+    if (upstream.status >= 400) {
+      const up = [upstream.headers.get("server"), upstream.headers.get("x-powered-by"), upstream.headers.get("cf-ray") ? "cf-ray" : "", upstream.headers.get("cf-mitigated") ? "cf-mitigated=" + upstream.headers.get("cf-mitigated") : "", upstream.headers.get("via")].filter(Boolean).join(" | ").replace(/[^\x20-\x7e]/g, "").slice(0, 200);
+      if (up) out["x-hhh-up"] = up;
+    }
     if (NO_JS || cfg.js === false) out["content-security-policy"] = "script-src 'none'; object-src 'none'";
 
     const isFixJs = !isWorkerJs && upstream.status === 200 && req.method === "GET" && !NO_JS && cfg.js !== false && /javascript|ecmascript/i.test(type) && locFix(target.hostname, cfg);
