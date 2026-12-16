@@ -1,5 +1,6 @@
 // bubbletea.fans – Web-Proxy v42 · Node.js 18+, keine Abhängigkeiten.
-// Neu in v42: krunker.io bekommt die Adress-Tarnung (Skripte sehen die echte Adresse; sonst Fehler "invalid hostname").
+// Neu in v42: krunker.io bekommt die Adress-Tarnung (Skripte sehen die echte Adresse); zusätzlich wird ?hostname=<Proxy-Adresse> bei Anfragen an *.krunker.io
+//   (Matchmaker game-list/ping-list) auf krunker.io umgeschrieben – sonst antwortet er mit "InvalidHostname" / "Lost Connection".
 // Neu in v41: echte Browser-Kopfzeilen in Chrome-Reihenfolge (sec-ch-ua, sec-fetch-*, priority, zstd), echte Kennung des Clients
 //   statt Attrappe, TLS-/HTTP2-Fingerprint über curl-impersonate, cf_clearance über Solver, Ausgang mit Auth und automatischem
 //   Rückfall, DNS-Zwischenspeicher, Rückfall auf Node-Abruf wenn curl fehlt oder scheitert.
@@ -2260,6 +2261,11 @@ setTimeout(function(){p("(10 s um)")},10000);
     }
     if (cfg.params !== false) stripTracking(target);
     fixOauth(target, req, cookies);
+    // Krunker: der Matchmaker (game-list, ping-list …) bekommt den Hostnamen als ?hostname=… und lehnt die Proxy-Adresse mit "InvalidHostname" ab
+    if (/(^|\.)krunker\.io$/i.test(target.hostname) && target.searchParams.has("hostname")) {
+      const ph2 = String(req.headers.host || "").split(":")[0].toLowerCase();
+      if (target.searchParams.get("hostname").toLowerCase() === ph2) target.searchParams.set("hostname", "krunker.io");
+    }
     if (cfg.sdk !== false && target.hostname === "sdk.crazygames.com" && /crazygames-sdk-v3(\.min)?\.js$/.test(target.pathname)) {
       res.writeHead(200, withCookies({ "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" }));
       return res.end(CG_STUB);
