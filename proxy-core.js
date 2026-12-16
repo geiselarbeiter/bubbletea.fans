@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v39: pokerpatio.com läuft standardmäßig über den SOCKS-Ausgang (WARP): die Registrierung (POST /signup) wurde von der Server-IP mit 404 abgelehnt. Ohne WARP geht es direkt weiter.
 // Neu in v38: pokerpatio.com bekommt die echte Browser-Kennung samt Client-Hints/sec-fetch (Registrierung: POST /signup lieferte 404); Fehlerzeilen in der Konsole nennen den Server (Server-Name, cf-ray), der den Fehler geliefert hat.
 // Neu in v37: HTTP-Fehler bei fetch/XHR zeigen in der Konsole die Methode, die Feldnamen der Anfrage (nie die Werte) und Hinweise aus der Antwort (Titel, Fehlertext, JSON) – zur Fehlersuche bei Logins.
 // Neu in v36: dynamische Importe mit berechneter Adresse (import(CDN + pfad), import(`${base}/x.js`)) laufen über __hhhS (Seite und Worker) und damit über den Proxy; import("a" + b) wird nicht mehr halb umgeschrieben.
@@ -179,7 +180,7 @@ function isPrivateIp(ip) {
 //   EGRESS_SOCKS=127.0.0.1:40000   (Standard; läuft dort nichts, geht es automatisch direkt weiter, EGRESS_SOCKS=off schaltet es aus)
 //   EGRESS_HOSTS=<Regex auf den Hostnamen>
 const EGRESS_SOCKS = process.env.EGRESS_SOCKS === "off" ? "" : process.env.EGRESS_SOCKS || "127.0.0.1:40000";
-const EGRESS_HOSTS = new RegExp(process.env.EGRESS_HOSTS || "(^|\\.)(agar\\.io|miniclippt\\.com|miniclip\\.com|skribbl\\.io|chess\\.com|chesscomfiles\\.com|temu\\.com|tiktok\\.com)$", "i");
+const EGRESS_HOSTS = new RegExp(process.env.EGRESS_HOSTS || "(^|\\.)(agar\\.io|miniclippt\\.com|miniclip\\.com|skribbl\\.io|chess\\.com|chesscomfiles\\.com|temu\\.com|tiktok\\.com|pokerpatio\\.com)$", "i");
 const useEgress = (hostname) => !!EGRESS_SOCKS && EGRESS_HOSTS.test(hostname);
 function socks5Connect(host, port, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
