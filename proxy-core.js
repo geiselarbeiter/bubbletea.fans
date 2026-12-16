@@ -1,6 +1,7 @@
 // bubbletea.fans – Web-Proxy v42 · Node.js 18+, keine Abhängigkeiten.
 // Neu in v42: krunker.io bekommt die Adress-Tarnung (Skripte sehen die echte Adresse); zusätzlich wird ?hostname=<Proxy-Adresse> bei Anfragen an *.krunker.io
 //   (Matchmaker game-list/ping-list) auf krunker.io umgeschrieben – sonst antwortet er mit "InvalidHostname" / "Lost Connection".
+//   Außerdem ersetzt eine Attrappe das OneTrust-Skript otBannerSdk.js (stürzte mit "r.DomainData" ab, Krunker startete nicht).
 // Neu in v41: echte Browser-Kopfzeilen in Chrome-Reihenfolge (sec-ch-ua, sec-fetch-*, priority, zstd), echte Kennung des Clients
 //   statt Attrappe, TLS-/HTTP2-Fingerprint über curl-impersonate, cf_clearance über Solver, Ausgang mit Auth und automatischem
 //   Rückfall, DNS-Zwischenspeicher, Rückfall auf Node-Abruf wenn curl fehlt oder scheitert.
@@ -553,6 +554,36 @@ function cookiebotStub() {
 }
 const COOKIEBOT_STUB = "(" + cookiebotStub.toString() + ")();\n";
 const COOKIEBOT_HOSTS = /^consent\.cookiebot\.(com|eu)$/i;
+// OneTrust/CookiePro-Ersatz (Krunker): otBannerSdk.js stürzt auf der Proxy-Domain ab ("undefined is not an object (evaluating 'r.DomainData')"),
+// weil die Konfiguration (…/consent/…/de.json) 404 liefert; das Spiel startet dann nicht. Die Attrappe meldet "nur notwendige Cookies" und ruft OptanonWrapper auf.
+function onetrustStub() {
+  var noop = function () {};
+  var groups = ",C0001,";
+  var O = window.OneTrust = window.OneTrust || {};
+  var api = {
+    IsAlertBoxClosed: function () { return true; },
+    IsAlertBoxClosedAndValid: function () { return true; },
+    OnConsentChanged: function (f) { if (typeof f === "function") setTimeout(function () { try { f({ detail: ["C0001"] }); } catch (e) {} }, 0); },
+    AllowAll: noop, RejectAll: noop, Close: noop, LoadBanner: noop, ToggleInfoDisplay: noop, changeLanguage: noop,
+    InsertScript: noop, InsertHtml: noop, UpdateConsent: noop, SetAlertBoxClosed: noop, initializeCookiePolicyHtml: noop,
+    GetDomainData: function () { return { ShowAlertNotice: false, IsConsentLoggingEnabled: false, Groups: [] }; },
+    getGeolocationData: function () { return { country: "DE", state: "", stateName: "", continent: "EU" }; },
+    geolocationResponse: { countryCode: "DE", stateCode: "", continentCode: "EU" },
+    Init: noop, dataSubjectId: "", IsAlertBoxClosedCookie: function () { return "true"; },
+  };
+  for (var k in api) O[k] = api[k];
+  window.Optanon = window.Optanon || { OnConsentChanged: api.OnConsentChanged, Close: noop, ToggleInfoDisplay: noop, IsAlertBoxClosed: api.IsAlertBoxClosed };
+  window.OnetrustActiveGroups = groups;
+  window.OptanonActiveGroups = groups;
+  var fire = function () {
+    try { if (typeof window.OptanonWrapper === "function") window.OptanonWrapper(); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent("OneTrustGroupsUpdated", { detail: ["C0001"] })); } catch (e) {}
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(fire, 0); });
+  else setTimeout(fire, 0);
+}
+const ONETRUST_STUB = "(" + onetrustStub.toString() + ")();\n";
+const ONETRUST_HOSTS = /^(cookie-cdn\.cookiepro\.com|cdn\.cookiepro\.com|cdn\.cookielaw\.org|cookie-cdn\.cookielaw\.org)$/i;
 // AdSense (adsbygoogle.js): auf der Proxy-Domain gibt es ohnehin keine Anzeigen, und wenn der Browser das Skript blockiert,
 // reagieren manche Seiten mit Absturz oder Neuladen. Darum zeigt die Adresse auf eine leere Attrappe unter neutralem Namen.
 const NOADS_PATH = "/__leer.js";
@@ -2273,6 +2304,10 @@ setTimeout(function(){p("(10 s um)")},10000);
     if (cfg.sdk !== false && COOKIEBOT_HOSTS.test(target.hostname) && /\/(uc|cc)\.js$/.test(target.pathname)) {
       res.writeHead(200, withCookies({ "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" }));
       return res.end(/\/uc\.js$/.test(target.pathname) ? COOKIEBOT_STUB : "");
+    }
+    if (cfg.sdk !== false && ONETRUST_HOSTS.test(target.hostname) && /\/otBannerSdk\.js$/.test(target.pathname)) {
+      res.writeHead(200, withCookies({ "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" }));
+      return res.end(ONETRUST_STUB);
     }
     await assertPublicHost(target.hostname);
 
