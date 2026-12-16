@@ -1436,6 +1436,23 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
   new MutationObserver(function (ms) {
     ms.forEach(function (m) { m.addedNodes.forEach(fix); });
   }).observe(document.documentElement, { childList: true, subtree: true });
+
+  // --- Diagnose gegen Einfrieren: alle 2 s (90 s lang) melden, was in diesem Frame passiert; sichtbar unter /__laden ---
+  try {
+    var msgs = 0, nodes = 0, sample = "", last = Date.now(), ticks = 0;
+    window.addEventListener("message", function (e) {
+      msgs++;
+      if (msgs === 50) { try { var d = e.data; sample = typeof d === "string" ? d.slice(0, 80) : d && typeof d === "object" ? Object.keys(d).slice(0, 8).join(",") + " " + String(d.type || d.msgType || d.event || "").slice(0, 40) : typeof d; } catch (x) {} }
+    }, true);
+    new MutationObserver(function (ms) { ms.forEach(function (m) { nodes += m.addedNodes.length; }); }).observe(document.documentElement, { childList: true, subtree: true });
+    var puls = setInterval(function () {
+      var now = Date.now(), lag = now - last - 2000; last = now;
+      var text = (REAL.host + location.pathname.replace(PROXIED, "")).slice(0, 90) + " · Sek " + (++ticks * 2) + " · Nachrichten " + msgs + " · neue Elemente " + nodes + " · Verzögerung " + Math.max(0, lag) + " ms" + (sample ? " · Beispiel: " + sample : "");
+      msgs = 0; nodes = 0; sample = "";
+      if (RAWFETCH) RAWFETCH("/__laden", { method: "POST", body: text, keepalive: true, credentials: "same-origin", headers: { "content-type": "text/plain" } }).catch(function () {});
+      if (ticks >= 45) clearInterval(puls);
+    }, 2000);
+  } catch (e) {}
 }
 const SHIM_SRC = shimMain.toString();
 
