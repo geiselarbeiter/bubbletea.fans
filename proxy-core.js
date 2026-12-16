@@ -84,7 +84,7 @@ const ACCEPT_LANG = "en-US,en;q=0.9";
 // Temu (temu.com, kwcdn.com) ebenso: sein Bot-Schutz (anti-content) rechnet mit der Kennung des echten Browsers und lehnt sonst die API-Abfragen ab, die Seite lädt dann endlos neu
 // PokerPatio (Registrierung): der Server antwortet auf POST /signup mit seiner 404-Seite, wenn die Anfrage nicht wie die eines echten Browsers aussieht
 // TikTok (Anmeldung/Registrierung): sein Risiko-SDK (webmssdk) liest Gerätemerkmale wie Plattform, Grafik und Bildschirm aus und vergleicht sie mit der Kennung; eine vorgetäuschte Kennung passt nicht zum echten Gerät, daher "Maximale Anzahl an Versuchen erreicht"
-const REAL_UA_HOSTS = /(^|\.)(roblox\.com|rbxcdn\.com|robloxlabs\.com|arkoselabs\.com|funcaptcha\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn|geo-fs\.com|temu\.com|kwcdn\.com|pokerpatio\.com|tiktok\.com|tiktokcdn\.com|tiktokcdn-eu\.com|tiktokcdn-us\.com|tiktokv\.com|tiktokv\.eu|byteoversea\.com|ibytedtos\.com|ttwstatic\.com|muscdn\.com|pinterest\.[a-z.]+|pinimg\.com)$/i;
+const REAL_UA_HOSTS = /(^|\.)(crazygames\.com|roblox\.com|rbxcdn\.com|robloxlabs\.com|arkoselabs\.com|funcaptcha\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn|geo-fs\.com|temu\.com|kwcdn\.com|pokerpatio\.com|tiktok\.com|tiktokcdn\.com|tiktokcdn-eu\.com|tiktokcdn-us\.com|tiktokv\.com|tiktokv\.eu|byteoversea\.com|ibytedtos\.com|ttwstatic\.com|muscdn\.com|pinterest\.[a-z.]+|pinimg\.com)$/i;
 const uaFor = (host, req) => (REAL_UA_HOSTS.test(host) && req && req.headers["user-agent"]) || UA;
 
 // Header, die NICHT zur Zielseite weitergereicht werden (Privatsphäre bzw. vom Proxy selbst gesetzt).
@@ -1202,7 +1202,7 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
   // Deshalb merkt sich der Aufrufer (__hhhPK, siehe rewritePostMessage) und sendet dann selbst, sonst sähe die Zielseite sich selbst als Absender.
   var opm = window.postMessage;
   window.__hhhRawPM = opm;
-  window.__hhhPK = function (k) { try { window.top.__hhhFrom = window; } catch (e) {} return k; };
+  window.__hhhPK = function (k) { try { var t = window.top; t.__hhhFrom = window; queueMicrotask(function () { try { if (t.__hhhFrom === window) t.__hhhFrom = null; } catch (e) {} }); } catch (e) {} return k; };
   window.__hhhSend = function (target, args) { return target.__hhhRawPM.apply(target, args); };
   window.postMessage = function (m, a) {
     var args = [m];
