@@ -204,12 +204,13 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     }
     res.on('close', () => { e.end = Date.now(); e.status = res.headersSent ? res.statusCode : 0; e.state = res.writableFinished ? 'fertig' : 'ABGEBROCHEN'; });
   }
+  const PULS = []; // Meldungen der Seiten (Nachrichten, neue Elemente, Verzögerung)
   function loadReport(res) {
     const now = Date.now();
     const line = e => [e.state === 'offen' && res ? 'OFFEN' : e.state, e.status || '-', (e.bytes / 1048576).toFixed(2) + ' MB', (((e.end || now) - e.t) / 1000).toFixed(1) + ' s', e.dest, e.path].join(' | ');
     const bad = LOADS.filter(e => e.state !== 'fertig' || e.status >= 400);
     const big = LOADS.filter(e => e.bytes > 500000);
-    const text = ['Stand | Status | Größe | Dauer | Art | Adresse', '', '== Offen, abgebrochen oder Fehler ==', ...bad.map(line), '', '== Große Dateien ==', ...big.map(line), '', '== Letzte 150 ==', ...LOADS.slice(-150).map(line)].join('\n');
+    const text = ['Stand | Status | Größe | Dauer | Art | Adresse', '', '== Puls ==', ...PULS, '', '== Offen, abgebrochen oder Fehler ==', ...bad.map(line), '', '== Große Dateien ==', ...big.map(line), '', '== Letzte 150 ==', ...LOADS.slice(-150).map(line)].join('\n');
     send(res, 200, text, 'text/plain; charset=utf-8');
   }
 
@@ -219,7 +220,13 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     if (p === '/go') return go(req, res, url, ctx);
     if (p === '/__laden') {
       if (!ctx.admin) return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
-      if (url.searchParams.has('neu')) { LOADS.length = 0; return send(res, 200, 'Protokoll geleert. Jetzt das Spiel neu laden.', 'text/plain; charset=utf-8'); }
+      if (req.method === 'POST') {
+        let t = '';
+        req.on('data', d => { if (t.length < 600) t += d; });
+        req.on('end', () => { PULS.push(new Date().toISOString().slice(11, 19) + ' | ' + t.slice(0, 600).replace(/\s+/g, ' ')); if (PULS.length > 300) PULS.shift(); res.writeHead(204); res.end(); });
+        return;
+      }
+      if (url.searchParams.has('neu')) { PULS.length = 0; LOADS.length = 0; return send(res, 200, 'Protokoll geleert. Jetzt das Spiel neu laden.', 'text/plain; charset=utf-8'); }
       return loadReport(res);
     }
     if (p === '/__dbg' && !ctx.admin) return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
