@@ -1,4 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
+// Neu in v37: HTTP-Fehler bei fetch/XHR zeigen in der Konsole die Methode und den Anfang der Antwort (z. B. POST … {"error":"…"}) – zur Fehlersuche bei Logins.
 // Neu in v36: dynamische Importe mit berechneter Adresse (import(CDN + pfad), import(`${base}/x.js`)) laufen über __hhhS (Seite und Worker) und damit über den Proxy; import("a" + b) wird nicht mehr halb umgeschrieben.
 // Neu in v35: ES-Module mit absoluten Adressen (import … from "https://…", import("https://…"), Import-Maps) laufen über den Proxy statt direkt zur Zielseite ("Importing a module script failed" / CORS); Skripte mit falschem Dateityp werden auch ohne .js-Endung als JavaScript geliefert.
 // Neu in v34: SOCKS-Verbindungsfehler von WARP ("socks Fehler 4") werden bis zu 3x wiederholt statt sofort direkt (gesperrte IP) zu gehen; Websockets stehen im /__dbg?egress=1-Protokoll.
@@ -977,7 +978,8 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
   if (window.fetch) {
     var of = window.fetch;
     window.fetch = function (i, o) {
-      var self = this, shown = "", go = null;
+      var self = this, shown = "", go = null, meth = "GET";
+      try { meth = String((o && o.method) || (i && i.method) || "GET").toUpperCase(); } catch (e0) {}
       try {
         if (typeof i === "string" || i instanceof URL) { shown = real(i); i = px(i); }
         else if (i && i.url) {
@@ -995,7 +997,14 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
       return p.then(function (r) {
         try {
           if (r.headers.get("x-hhh-blocked")) rep("warn", ["Vom Proxy blockiert (Werbung/Tracker): " + shown]);
-          else if (r.status >= 400) rep("warn", ["HTTP " + r.status + ": " + shown]);
+          else if (r.status >= 400) {
+            rep("warn", ["HTTP " + r.status + " " + meth + ": " + shown]);
+            // Antwortanfang (nur Text/JSON, kurz) für die Fehlersuche, z. B. {"error":"..."}
+            try {
+              var rct = r.headers.get("content-type") || "";
+              if (/json|text|xml/i.test(rct)) r.clone().text().then(function (tx) { rep("warn", ["→ Antwort auf " + meth + " " + shown + " (" + rct.split(";")[0] + "): " + tx.slice(0, 300).replace(/\s+/g, " ")]); }, function () {});
+            } catch (e1) {}
+          }
         } catch (e) {}
         return r;
       }, function (err) {
@@ -1014,7 +1023,10 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
         try {
           if (this.status === 0) rep("error", ["XHR fehlgeschlagen: " + m + " " + shown]);
           else if (this.getResponseHeader("x-hhh-blocked")) rep("warn", ["Vom Proxy blockiert (Werbung/Tracker): " + shown]);
-          else if (this.status >= 400) rep("warn", ["HTTP " + this.status + ": " + shown]);
+          else if (this.status >= 400) {
+            rep("warn", ["HTTP " + this.status + " " + m + ": " + shown]);
+            try { var xt = (this.responseType === "" || this.responseType === "text") ? String(this.responseText || "") : ""; if (xt) rep("warn", ["→ Antwort auf " + m + " " + shown + ": " + xt.slice(0, 300).replace(/\s+/g, " ")]); } catch (e1) {}
+          }
         } catch (e) {}
       });
     } catch (e) {}
