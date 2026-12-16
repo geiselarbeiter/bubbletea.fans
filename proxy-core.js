@@ -2396,6 +2396,8 @@ setTimeout(function(){p("(10 s um)")},10000);
       if (isHtml) {
         const topLevel = !["iframe", "frame", "embed", "object"].includes(dest);
         const text = decodeBuf(buf, type);
+        // Fehlersuche: Original der letzten Spielseite merken (nur Arbeitsspeicher), sichtbar unter /__quelle
+        if (/\.game-files\.crazygames\.com$/i.test(target.hostname)) globalThis.__quelle = target.host + target.pathname + "\n\n" + text;
         payload = Buffer.from(rewriteHtml(text, target.href, topLevel, cookieHeader(sess, target, true), cfg));
         out["content-type"] = "text/html; charset=utf-8";
         out["cache-control"] = "no-store";
