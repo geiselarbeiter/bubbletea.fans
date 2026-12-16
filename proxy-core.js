@@ -356,6 +356,9 @@ function cgStub() {
       isInstantMultiplayer: false,
       settings: { disableChat: false, muteAudio: false },
       addSettingsChangeListener: noop, removeSettingsChangeListener: noop,
+      isInstantJoin: false, inviteParams: null,
+      addJoinRoomListener: noop, removeJoinRoomListener: noop, updateRoom: noop, leftRoom: noop,
+      setScreenshotHandler: noop,
       inviteLink: function () { return ""; }, showInviteButton: function () { return ""; }, hideInviteButton: noop,
       getInviteParam: function () { return null; },
     },
@@ -380,6 +383,9 @@ function cgStub() {
       getUser: function () { return P(null); }, getUserToken: function () { return P(""); },
       showAuthPrompt: function () { return P(null); }, showAccountLinkPrompt: function () { return P(null); },
       addAuthListener: noop, removeAuthListener: noop,
+      listFriends: function () { return P({ friends: [], page: 1, size: 0, hasMore: false, total: 0 }); },
+      addScore: noop, addScoreEncrypted: noop, submitScore: function () { return P(); },
+      getXsollaUserToken: function () { return P(""); },
     },
     data: {
       getItem: function (k) { try { return localStorage.getItem(pre + k); } catch (e) { return null; } },
@@ -482,15 +488,73 @@ function importArgEnd(js, open) { // open = Index von "(" nach import; liefert {
 }
 const IMP_CALL_RE = /(?<![\w$.])import\s*\(/g;
 const SIMPLE_STR_RE = /^\s*(["'])[^"'\\]*\1\s*$|^\s*`[^`$\\]*`\s*$/;
+// Markiert, welche Zeichen echter Code sind (nicht in Texten, Kommentaren oder regulären Ausdrücken). null = unklar.
+function codeMask(js) {
+  const n = js.length, mask = new Uint8Array(n), tpl = [];
+  const KW = /(?:^|[^\w$.])(?:return|typeof|case|do|else|in|of|new|delete|void|throw|instanceof|yield|await)$/;
+  let depth = 0, last = -1, i = 0;
+  const template = () => { // ab i im Vorlagentext; endet hinter ` oder ${
+    while (i < n) {
+      if (js[i] === "\\") i += 2;
+      else if (js[i] === "`") { last = i++; return true; }
+      else if (js[i] === "$" && js[i + 1] === "{") { tpl.push(depth); depth++; last = i + 1; i += 2; return true; }
+      else i++;
+    }
+    return false;
+  };
+  while (i < n) {
+    const c = js[i];
+    if (c === "/" && js[i + 1] === "/") { const e = js.indexOf("\n", i); i = e < 0 ? n : e; continue; }
+    if (c === "/" && js[i + 1] === "*") { const e = js.indexOf("*/", i + 2); if (e < 0) return null; i = e + 2; continue; }
+    if (c === '"' || c === "'") { const e = skipQuoted(js, i); if (e < 0) return null; last = e; i = e + 1; continue; }
+    if (c === "`") { i++; if (!template()) return null; continue; }
+    if (c === "/" && (last < 0 || "(,=:[!&|?{};+-*%<>~^}".includes(js[last]) || KW.test(js.slice(Math.max(0, last - 11), last + 1)))) {
+      let k = i + 1, cls = false;
+      for (; k < n && js[k] !== "\n"; k++) {
+        if (js[k] === "\\") k++;
+        else if (js[k] === "[") cls = true;
+        else if (js[k] === "]") cls = false;
+        else if (js[k] === "/" && !cls) break;
+      }
+      if (js[k] === "/") { last = k; i = k + 1; continue; }
+    }
+    if (c === "{") depth++;
+    else if (c === "}") {
+      depth--;
+      if (tpl.length && depth === tpl[tpl.length - 1]) { tpl.pop(); i++; if (!template()) return null; continue; }
+    }
+    mask[i] = 1;
+    if (c !== " " && c !== "\n" && c !== "\r" && c !== "\t") last = i;
+    i++;
+  }
+  return mask;
+}
+function skipQuoted(js, k) {
+  const q = js[k];
+  for (k++; k < js.length; k++) {
+    if (js[k] === "\\") { if (js[k + 1] === "\r" && js[k + 2] === "\n") k++; k++; }
+    else if (js[k] === q) return k;
+    else if (js[k] === "\n") return -1;
+  }
+  return -1;
+}
+// Sicherheitsnetz: war das Skript vorher gültig und nachher nicht, bleibt das Original
+function stillValid(before, after) {
+  const vm = require("node:vm");
+  try { new vm.Script(before); } catch (e) { return true; } // Module lassen sich so nicht prüfen
+  try { new vm.Script(after); return true; } catch (e) { return false; }
+}
 function rewriteDynamicImports(js, base) {
   if (js.indexOf("import") < 0) return js;
-  const B = JSON.stringify(base).replace(/</g, "\\u003c");
-  let out = "", last = 0, m;
+  const B = "String.fromCharCode(" + Array.from(base, (ch) => ch.charCodeAt(0)).join(",") + ")";
+  let out = "", last = 0, m, mask;
   IMP_CALL_RE.lastIndex = 0;
   while ((m = IMP_CALL_RE.exec(js))) {
     const open = m.index + m[0].length - 1;
     const r = importArgEnd(js, open);
     if (!r || r.comma) continue;
+    if (mask === undefined) mask = codeMask(js);
+    if (!mask || !mask[m.index] || !mask[r.end]) continue; // steht in einem Text/Kommentar
     const arg = js.slice(open + 1, r.end);
     if (!arg.trim() || SIMPLE_STR_RE.test(arg)) continue; // fester Text: schon durch IMP_DYN_RE bzw. nativ richtig
     if (/^\s*\{/.test(js.slice(r.end + 1, r.end + 40))) continue; // import(x){…} = Methodendefinition, kein Aufruf
@@ -498,7 +562,9 @@ function rewriteDynamicImports(js, base) {
     last = r.end;
     IMP_CALL_RE.lastIndex = r.end;
   }
-  return last ? out + js.slice(last) : js;
+  if (!last) return js;
+  const res = out + js.slice(last);
+  return stillValid(js, res) ? res : js;
 }
 function rewriteImports(js, base) {
   if (js.indexOf("import") < 0 && js.indexOf("export") < 0) return js;
@@ -2154,6 +2220,8 @@ setTimeout(function(){p("(10 s um)")},10000);
       res.writeHead(200, withCookies({ "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" }));
       return res.end(/\/uc\.js$/.test(target.pathname) ? COOKIEBOT_STUB : "");
     }
+    // Sourcepoint (Cookie-Banner) lädt Teile sonst von www.crazygames.com/unified/… (404)
+    if (/^www\.crazygames\.com$/i.test(target.hostname) && /^\/unified\/[\d.]+\/[\w.-]+\.js$/.test(target.pathname)) target.hostname = "cdn.privacy-mgmt.com";
     await assertPublicHost(target.hostname);
 
     const dest = req.headers["sec-fetch-dest"];
