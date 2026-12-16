@@ -1,5 +1,5 @@
 // bubbletea.fans – Web-Proxy v15 · Node.js 18+, keine Abhängigkeiten.
-// Neu in v37: HTTP-Fehler bei fetch/XHR zeigen in der Konsole die Methode und den Anfang der Antwort (z. B. POST … {"error":"…"}) – zur Fehlersuche bei Logins.
+// Neu in v37: HTTP-Fehler bei fetch/XHR zeigen in der Konsole die Methode, die Feldnamen der Anfrage (nie die Werte) und Hinweise aus der Antwort (Titel, Fehlertext, JSON) – zur Fehlersuche bei Logins.
 // Neu in v36: dynamische Importe mit berechneter Adresse (import(CDN + pfad), import(`${base}/x.js`)) laufen über __hhhS (Seite und Worker) und damit über den Proxy; import("a" + b) wird nicht mehr halb umgeschrieben.
 // Neu in v35: ES-Module mit absoluten Adressen (import … from "https://…", import("https://…"), Import-Maps) laufen über den Proxy statt direkt zur Zielseite ("Importing a module script failed" / CORS); Skripte mit falschem Dateityp werden auch ohne .js-Endung als JavaScript geliefert.
 // Neu in v34: SOCKS-Verbindungsfehler von WARP ("socks Fehler 4") werden bis zu 3x wiederholt statt sofort direkt (gesperrte IP) zu gehen; Websockets stehen im /__dbg?egress=1-Protokoll.
@@ -974,12 +974,42 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
     Object.defineProperty(window, "sessionStorage", { get: function () { return nSS; }, configurable: true });
   } catch (e) {}
 
+  // --- Fehlersuche: Feldnamen der Anfrage (NIE die Werte) und Hinweise aus HTML-Antworten ---
+  function bodyKeys(b) {
+    try {
+      if (b == null) return "";
+      if (typeof b === "string") {
+        try { var j = JSON.parse(b); if (j && typeof j === "object") return "JSON-Felder: " + Object.keys(j).join(","); } catch (e) {}
+        if (/^[^=&\s]+=/.test(b)) return "Formular-Felder: " + b.split("&").map(function (x) { try { return decodeURIComponent(x.split("=")[0].replace(/\+/g, " ")); } catch (e) { return "?"; } }).join(",");
+        return "Text, " + b.length + " Zeichen";
+      }
+      if (typeof FormData !== "undefined" && b instanceof FormData) { var k = []; b.forEach(function (v, n) { k.push(n); }); return "FormData-Felder: " + k.join(","); }
+      if (typeof URLSearchParams !== "undefined" && b instanceof URLSearchParams) return "Formular-Felder: " + Array.from(b.keys()).join(",");
+      return Object.prototype.toString.call(b).slice(8, -1);
+    } catch (e) { return "?"; }
+  }
+  function respHint(tx, ct) {
+    try {
+      tx = String(tx);
+      if (!/html/i.test(ct || "") && !/^\s*</.test(tx)) return tx.slice(0, 300).replace(/\s+/g, " ");
+      var out = [], ti = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(tx);
+      if (ti) out.push("Titel: " + ti[1].replace(/\s+/g, " ").trim().slice(0, 80));
+      var vis = tx.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      var re = /[^.!?]{0,70}\b(?:error|invalid|wrong|captcha|already|failed|not allowed|blocked|try again|unknown|incorrect|required|too many|banned|vpn|proxy)\b[^.!?]{0,90}/gi, m, seen = {}, n = 0;
+      while (n < 5 && (m = re.exec(vis))) { var t = m[0].trim(); if (!seen[t]) { seen[t] = 1; n++; out.push("Text: „" + t + "“"); } }
+      var re2 = /(?:error|message|msg|reason)["']?\s*[:=]\s*["']([^"']{3,120})["']/gi;
+      n = 0;
+      while (n < 4 && (m = re2.exec(tx))) { if (!seen[m[1]]) { seen[m[1]] = 1; n++; out.push("Skript: " + m[1]); } }
+      return out.join(" | ") || ("HTML, " + tx.length + " Zeichen, keine Fehlerhinweise gefunden");
+    } catch (e) { return "?"; }
+  }
+
   // --- Netzwerk ---
   if (window.fetch) {
     var of = window.fetch;
     window.fetch = function (i, o) {
-      var self = this, shown = "", go = null, meth = "GET";
-      try { meth = String((o && o.method) || (i && i.method) || "GET").toUpperCase(); } catch (e0) {}
+      var self = this, shown = "", go = null, meth = "GET", bk = "";
+      try { meth = String((o && o.method) || (i && i.method) || "GET").toUpperCase(); if (o && o.body != null) bk = bodyKeys(o.body); } catch (e0) {}
       try {
         if (typeof i === "string" || i instanceof URL) { shown = real(i); i = px(i); }
         else if (i && i.url) {
@@ -998,11 +1028,11 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
         try {
           if (r.headers.get("x-hhh-blocked")) rep("warn", ["Vom Proxy blockiert (Werbung/Tracker): " + shown]);
           else if (r.status >= 400) {
-            rep("warn", ["HTTP " + r.status + " " + meth + ": " + shown]);
-            // Antwortanfang (nur Text/JSON, kurz) für die Fehlersuche, z. B. {"error":"..."}
+            rep("warn", ["HTTP " + r.status + " " + meth + ": " + shown + (bk ? " · gesendet: " + bk : "") + (r.redirected ? " · nach Weiterleitung: " + real(r.url) : "")]);
+            // Hinweise aus der Antwort für die Fehlersuche (Fehlertext, Titel, JSON)
             try {
               var rct = r.headers.get("content-type") || "";
-              if (/json|text|xml/i.test(rct)) r.clone().text().then(function (tx) { rep("warn", ["→ Antwort auf " + meth + " " + shown + " (" + rct.split(";")[0] + "): " + tx.slice(0, 300).replace(/\s+/g, " ")]); }, function () {});
+              if (/json|text|xml/i.test(rct)) r.clone().text().then(function (tx) { rep("warn", ["→ Antwort auf " + meth + " " + shown + " (" + rct.split(";")[0] + "): " + respHint(tx, rct)]); }, function () {});
             } catch (e1) {}
           }
         } catch (e) {}
@@ -1018,19 +1048,25 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
     var shown = "";
     try { shown = real(u); } catch (e) {}
     arguments[1] = px(u);
+    try { this.__hhhSent = new URL(arguments[1], location.href).href; } catch (e) {}
     try {
       this.addEventListener("loadend", function () {
         try {
           if (this.status === 0) rep("error", ["XHR fehlgeschlagen: " + m + " " + shown]);
           else if (this.getResponseHeader("x-hhh-blocked")) rep("warn", ["Vom Proxy blockiert (Werbung/Tracker): " + shown]);
           else if (this.status >= 400) {
-            rep("warn", ["HTTP " + this.status + " " + m + ": " + shown]);
-            try { var xt = (this.responseType === "" || this.responseType === "text") ? String(this.responseText || "") : ""; if (xt) rep("warn", ["→ Antwort auf " + m + " " + shown + ": " + xt.slice(0, 300).replace(/\s+/g, " ")]); } catch (e1) {}
+            rep("warn", ["HTTP " + this.status + " " + m + ": " + shown + (this.__hhhBK ? " · gesendet: " + this.__hhhBK : "") + (this.responseURL && this.__hhhSent && this.responseURL !== this.__hhhSent ? " · nach Weiterleitung: " + real(this.responseURL) : "")]);
+            try { var xt = (this.responseType === "" || this.responseType === "text") ? String(this.responseText || "") : ""; if (xt) rep("warn", ["→ Antwort auf " + m + " " + shown + ": " + respHint(xt, this.getResponseHeader("content-type"))]); } catch (e1) {}
           }
         } catch (e) {}
       });
     } catch (e) {}
     return xo.apply(this, arguments);
+  };
+  var xs = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (b) {
+    try { if (b != null) this.__hhhBK = bodyKeys(b); } catch (e) {}
+    return xs.apply(this, arguments);
   };
   if (navigator.sendBeacon) {
     var sb = navigator.sendBeacon.bind(navigator);
