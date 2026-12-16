@@ -566,7 +566,11 @@ function rewriteDynamicImports(js, base) {
   const res = out + js.slice(last);
   return stillValid(js, res) ? res : js;
 }
+// x.postMessage(…) → x[__hhhPK(…)](…): merkt den Absender. Ohne Anführungszeichen, damit auch Treffer in Texten nichts zerstören.
+const PM_RE = /(\??)\.postMessage(?=\s*\()/g;
+const rewritePostMessage = (js) => js.indexOf("postMessage") < 0 ? js : js.replace(PM_RE, (m, q) => (q ? "?." : "") + "[(globalThis.__hhhPK||String)(/postMessage/.source)]");
 function rewriteImports(js, base) {
+  js = rewritePostMessage(js);
   if (js.indexOf("import") < 0 && js.indexOf("export") < 0) return js;
   const f = (m, pre, q, u) => {
     try { return pre + q + proxify(new URL(u, base).href) + q; } catch (e) { return m; }
@@ -1194,7 +1198,12 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
     window.WebSocket = PWS;
   }
 
+  // postMessage zwischen Frames: Der Browser nimmt als Absender das Fenster, dessen Code den echten postMessage aufruft.
+  // Deshalb merkt sich der Aufrufer (__hhhPK, siehe rewritePostMessage) und sendet dann selbst, sonst sähe die Zielseite sich selbst als Absender.
   var opm = window.postMessage;
+  window.__hhhRawPM = opm;
+  window.__hhhPK = function (k) { try { window.top.__hhhFrom = window; } catch (e) {} return k; };
+  window.__hhhSend = function (target, args) { return target.__hhhRawPM.apply(target, args); };
   window.postMessage = function (m, a) {
     var args = [m];
     if (arguments.length > 1) {
@@ -1207,7 +1216,10 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
       args.push(a);
     }
     if (arguments.length > 2) args.push(arguments[2]);
-    return opm.apply(this, args);
+    var from = null;
+    try { from = window.top.__hhhFrom; window.top.__hhhFrom = null; } catch (e) {}
+    try { if (from && from !== window && from.__hhhSend) return from.__hhhSend(this || window, args); } catch (e) { if (e && e.name === "DataCloneError") throw e; }
+    return opm.apply(this || window, args);
   };
   try {
     var od = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "origin");
