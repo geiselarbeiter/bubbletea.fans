@@ -285,11 +285,15 @@ const HAVE_CURL = (() => {
 if (!HAVE_CURL) console.warn(`[WARN] ${CURL} fehlt oder ist nicht ausführbar – Abruf läuft über Node (kein Browser-Fingerprint).`);
 
 // Rückfall ohne curl: Nodes eigener TLS-Client, schlechterer Fingerprint, aber funktionsfähig
+const HTTP_AGENT = new http.Agent({ keepAlive: true, maxSockets: 64 });
+const HTTPS_AGENT = new httpsMod.Agent({ keepAlive: true, maxSockets: 64 });
 function nodeFetch(target, opts) {
   return new Promise((resolve, reject) => {
     const method = (opts && opts.method) || "GET";
     const lib = target.protocol === "https:" ? httpsMod : http;
-    const r = lib.request(target, { method, headers: (opts && opts.headers) || {} }, (inc) => {
+    const h = { ...((opts && opts.headers) || {}) };
+    if (h["accept-encoding"]) h["accept-encoding"] = "gzip, deflate, br"; // Node kann hier kein zstd
+    const r = lib.request(target, { method, headers: h, agent: target.protocol === "https:" ? HTTPS_AGENT : HTTP_AGENT }, (inc) => {
       const hd = new Headers();
       for (let i = 0; i < inc.rawHeaders.length; i += 2) { try { hd.append(inc.rawHeaders[i], inc.rawHeaders[i + 1]); } catch (e) {} }
       let s = inc;
@@ -297,8 +301,9 @@ function nodeFetch(target, opts) {
       if (enc === "gzip" || enc === "x-gzip") s = inc.pipe(zlib.createGunzip());
       else if (enc === "deflate") s = inc.pipe(zlib.createInflate());
       else if (enc === "br") s = inc.pipe(zlib.createBrotliDecompress());
-      if (s !== inc) { hd.delete("content-encoding"); hd.delete("content-length"); }
+      if (s !== inc) { hd.delete("content-encoding"); hd.delete("content-length"); inc.on("error", (e) => s.destroy(e)); }
       const nobody = method === "HEAD" || [101, 204, 205, 304].includes(inc.statusCode);
+      if (nobody) inc.resume(); // sonst wird die Verbindung nicht wiederverwendet
       resolve(new Response(nobody ? null : Readable.toWeb(s), { status: inc.statusCode, statusText: inc.statusMessage, headers: hd }));
     });
     r.on("error", reject);
@@ -406,6 +411,26 @@ async function solveCf(target, sess) {
   throw new Error("Solver: Zeitüberschreitung");
 }
 
+// Dateien (Bilder, Skripte, CSS, Videos …) laufen über Node: Verbindung wird wiederverwendet und direkt gestreamt.
+// Seiten und fetch/XHR bleiben bei curl (Browser-Fingerprint). Blockt ein Server Node, nimmt er 10 Minuten lang curl.
+const STATIC_DEST = /^(script|style|image|font|audio|video|track|manifest|worker|sharedworker)$/;
+const NEEDS_CURL = new Map();
+async function smartFetch(target, opts) {
+  const h = (opts && opts.headers) || {};
+  const simple = ((opts && opts.method) || "GET") === "GET" && (STATIC_DEST.test(h["sec-fetch-dest"] || "") || !!h.range);
+  if (simple && !(NEEDS_CURL.get(target.hostname) > Date.now())) {
+    try {
+      const r = await nodeFetch(target, opts);
+      if (![403, 429, 503].includes(r.status)) return r;
+      if (r.body) r.body.cancel().catch(() => {});
+      NEEDS_CURL.set(target.hostname, Date.now() + 600000);
+    } catch (e) {
+      if (opts && opts.signal && opts.signal.aborted) throw e;
+    }
+  }
+  return curlFetch(target, opts, null);
+}
+
 async function upFetch(target, opts) {
   if (useEgress(target.hostname)) {
     // WARP meldet gelegentlich einzelne Verbindungsfehler ("socks Fehler 4"): bis zu 3 Versuche über den Ausgang,
@@ -429,7 +454,7 @@ async function upFetch(target, opts) {
       }
     }
   }
-  return curlFetch(target, opts, null);
+  return smartFetch(target, opts);
 }
 
 const sha = (s) => crypto.createHash("sha256").update(s).digest();
