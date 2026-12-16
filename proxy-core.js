@@ -226,7 +226,7 @@ async function assertPublicHost(hostname) {
 const EGRESS_SOCKS = process.env.EGRESS_SOCKS === "off" ? "" : process.env.EGRESS_SOCKS || "127.0.0.1:40000";
 const EGRESS_AUTH = process.env.EGRESS_SOCKS_AUTH || "";
 const EGRESS_AUTO = process.env.EGRESS_AUTO !== "0";
-const EGRESS_HOSTS = new RegExp(process.env.EGRESS_HOSTS || "(^|\\.)(agar\\.io|miniclippt\\.com|miniclip\\.com|skribbl\\.io|chess\\.com|chesscomfiles\\.com|temu\\.com|tiktok\\.com|pokerpatio\\.com|pinterest\\.[a-z.]+|pinimg\\.com|recaptcha\\.net|twitch\\.tv|spotify\\.com|discord\\.com|reddit\\.com|medium\\.com|substack\\.com|steampowered\\.com|epicgames\\.com)$", "i");
+const EGRESS_HOSTS = new RegExp(process.env.EGRESS_HOSTS || "(^|\\.)(agar\\.io|miniclippt\\.com|miniclip\\.com|skribbl\\.io|chesscomfiles\\.com|temu\\.com|tiktok\\.com|pokerpatio\\.com|recaptcha\\.net|twitch\\.tv|spotify\\.com|discord\\.com|reddit\\.com|medium\\.com|substack\\.com|steampowered\\.com|epicgames\\.com)$", "i");
 const useEgress = (hostname) => !!EGRESS_SOCKS && EGRESS_HOSTS.test(hostname);
 function socks5Connect(host, port, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
