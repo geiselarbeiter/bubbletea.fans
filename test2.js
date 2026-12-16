@@ -1,7 +1,7 @@
 // bubbletea.fans – Web-Proxy v41 · Node.js 18+, keine Abhängigkeiten.
 // Neu in v41: echte Browser-Kopfzeilen in Chrome-Reihenfolge (sec-ch-ua, sec-fetch-*, priority, zstd), echte Kennung des Clients
 //   statt Attrappe, TLS-/HTTP2-Fingerprint über curl-impersonate, cf_clearance über Solver, Ausgang mit Auth und automatischem
-//   Rückfall, DNS-Zwischenspeicher.
+//   Rückfall, DNS-Zwischenspeicher, Rückfall auf Node-Abruf wenn curl fehlt oder scheitert.
 // Neu in v40: /__dbg?egress=1 zeigt zu jeder Anfrage die Cookie-NAMEN (nie die Werte) und den Sitzungsstatus (bekannt/neu, Cookies im Speicher).
 // Neu in v39: pokerpatio.com läuft standardmäßig über den SOCKS-Ausgang (WARP): die Registrierung (POST /signup) wurde von der Server-IP mit 404 abgelehnt. Ohne WARP geht es direkt weiter.
 // Neu in v38: pokerpatio.com bekommt die echte Browser-Kennung samt Client-Hints/sec-fetch (Registrierung: POST /signup lieferte 404); Fehlerzeilen in der Konsole nennen den Server (Server-Name, cf-ray), der den Fehler geliefert hat.
@@ -56,8 +56,10 @@
 //   EGRESS_SOCKS_AUTH=…  Benutzer:Passwort für den SOCKS-Ausgang (Wohn-IP-Anbieter)
 //   EGRESS_AUTO=0        kein automatischer Rückfall auf den Ausgang bei Bot-Schutz
 //   CURL_IMPERSONATE=…   Pfad zum curl-impersonate-Binary (Standard: /usr/local/bin/curl_chrome116)
+//   IMPOSTER=0           immer über Node abrufen, ohne curl-impersonate
 //   CAPSOLVER_KEY=…      Schlüssel für das Lösen von Cloudflare-Prüfungen
 const http = require("http");
+const httpsMod = require("https");
 const fs = require("fs");
 const tlsMod = require("tls");
 const dns = require("dns").promises;
@@ -86,7 +88,7 @@ const ALLOW_PRIVATE = process.env.ALLOW_PRIVATE === "1"; // nur für lokale Test
 const log = (...a) => { if (LOG) console.log(...a); };
 
 // Die echte Kennung des Clients geht an die Zielseite; die Werte hier sind nur der Rückfall, wenn der Client keine schickt.
-// UA, chUa und die Marken in shimMain müssen zusammenpassen, sonst fällt die Unstimmigkeit auf.
+// UA, chUa und die Marken müssen zusammenpassen, sonst fällt die Unstimmigkeit auf.
 const ACCEPT_LANG = "en-US,en;q=0.9";
 const CHROME_VER = "141";
 const UA = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VER}.0.0.0 Safari/537.36`;
@@ -273,9 +275,43 @@ function socks5Connect(host, port, timeoutMs = 8000) {
   });
 }
 
+const HAVE_CURL = (() => {
+  if (process.env.IMPOSTER === "0") return false;
+  try { fs.accessSync(CURL, fs.constants.X_OK); return true; } catch (e) { return false; }
+})();
+if (!HAVE_CURL) console.warn(`[WARN] ${CURL} fehlt oder ist nicht ausführbar – Abruf läuft über Node (kein Browser-Fingerprint).`);
+
+// Rückfall ohne curl: Nodes eigener TLS-Client, schlechterer Fingerprint, aber funktionsfähig
+function nodeFetch(target, opts) {
+  return new Promise((resolve, reject) => {
+    const method = (opts && opts.method) || "GET";
+    const lib = target.protocol === "https:" ? httpsMod : http;
+    const r = lib.request(target, { method, headers: (opts && opts.headers) || {} }, (inc) => {
+      const hd = new Headers();
+      for (let i = 0; i < inc.rawHeaders.length; i += 2) { try { hd.append(inc.rawHeaders[i], inc.rawHeaders[i + 1]); } catch (e) {} }
+      let s = inc;
+      const enc = String(inc.headers["content-encoding"] || "").toLowerCase();
+      if (enc === "gzip" || enc === "x-gzip") s = inc.pipe(zlib.createGunzip());
+      else if (enc === "deflate") s = inc.pipe(zlib.createInflate());
+      else if (enc === "br") s = inc.pipe(zlib.createBrotliDecompress());
+      if (s !== inc) { hd.delete("content-encoding"); hd.delete("content-length"); }
+      const nobody = method === "HEAD" || [101, 204, 205, 304].includes(inc.statusCode);
+      resolve(new Response(nobody ? null : Readable.toWeb(s), { status: inc.statusCode, statusText: inc.statusMessage, headers: hd }));
+    });
+    r.on("error", reject);
+    r.setTimeout(30000, () => r.destroy(new Error("timeout")));
+    if (opts && opts.signal) {
+      const ab = () => r.destroy(opts.signal.reason instanceof Error ? opts.signal.reason : new Error("abort"));
+      if (opts.signal.aborted) ab(); else opts.signal.addEventListener("abort", ab, { once: true });
+    }
+    if (opts && opts.body) r.end(opts.body); else r.end();
+  });
+}
+
 // Abruf über curl-impersonate: echter Chrome-ClientHello, echtes HTTP/2, Chrome-Headerreihenfolge.
 // --compressed entpackt selbst; content-encoding/content-length/transfer-encoding fallen in DROP_RES ohnehin weg.
 function curlFetch(target, opts, proxy) {
+  if (!HAVE_CURL) return nodeFetch(target, opts);
   return new Promise((resolve, reject) => {
     const method = (opts && opts.method) || "GET";
     const args = ["-sS", "--http2", "--compressed", "--max-time", "30", "-i", "-X", method];
@@ -289,20 +325,24 @@ function curlFetch(target, opts, proxy) {
 
     const p = spawn(CURL, args, { stdio: ["pipe", "pipe", "pipe"] });
     const chunks = [];
-    let err = "";
+    let err = "", settled = false;
+    const done = (fn, v) => { if (settled) return; settled = true; fn(v); };
     p.stderr.on("data", (d) => { if (err.length < 4000) err += d; });
     p.stdout.on("data", (d) => chunks.push(d));
-    p.on("error", reject);
+    p.on("error", (e) => nodeFetch(target, opts).then((r) => done(resolve, r), () => done(reject, e)));
     p.on("close", (code) => {
-      if (code !== 0) return reject(new Error("curl " + code + ": " + err.trim().slice(0, 200)));
+      if (code !== 0) {
+        const m = "curl " + code + ": " + err.trim().slice(0, 200);
+        return nodeFetch(target, opts).then((r) => done(resolve, r), () => done(reject, new Error(m)));
+      }
       let buf = Buffer.concat(chunks), raw, status = 0, statusText = "";
       for (;;) { // 1xx-Blöcke überspringen
         const end = buf.indexOf("\r\n\r\n");
-        if (end < 0) return reject(new Error("curl: keine Kopfzeilen"));
+        if (end < 0) return done(reject, new Error("curl: keine Kopfzeilen"));
         raw = buf.subarray(0, end).toString("latin1");
         buf = buf.subarray(end + 4);
         const m = /^HTTP\/[\d.]+ (\d{3})(?: (.*))?$/.exec(raw.split("\r\n")[0]);
-        if (!m) return reject(new Error("curl: unlesbare Antwort"));
+        if (!m) return done(reject, new Error("curl: unlesbare Antwort"));
         status = Number(m[1]); statusText = m[2] || "";
         if (status >= 200) break;
       }
@@ -313,7 +353,7 @@ function curlFetch(target, opts, proxy) {
         try { hd.append(line.slice(0, i).trim(), line.slice(i + 1).trim()); } catch (e) {}
       }
       const nobody = method === "HEAD" || [101, 204, 205, 304].includes(status);
-      resolve(new Response(nobody || !buf.length ? null : buf, { status, statusText, headers: hd }));
+      done(resolve, new Response(nobody || !buf.length ? null : buf, { status, statusText, headers: hd }));
     });
     if (opts && opts.body) p.stdin.end(opts.body); else p.stdin.end();
     if (opts && opts.signal) {
@@ -338,10 +378,14 @@ function egressNote(target, opts, how, status, extra) {
   } catch (e) {}
 }
 
-// Cloudflare-Prüfung lösen (Cookie cf_clearance ist an Ausgangs-IP und Kennung gebunden)
+// Cloudflare-Prüfung lösen (Cookie cf_clearance ist an Ausgangs-IP und Kennung gebunden).
+// Über curlFetch, weil proxy.js globalThis.fetch für die Erlaubnisliste abfängt und der Solver sonst eine Sperrseite bekommt.
 async function solveCf(target, sess) {
-  const post = async (url, body) =>
-    (await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ clientKey: CAPSOLVER, ...body }) })).json();
+  const post = async (url, body) => JSON.parse(await (await curlFetch(new URL(url), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: Buffer.from(JSON.stringify({ clientKey: CAPSOLVER, ...body })),
+  }, null)).text());
   const task = await post("https://api.capsolver.com/createTask", {
     task: { type: "AntiCloudflareTask", websiteURL: target.href, proxy: "socks5://" + EGRESS_SOCKS },
   });
