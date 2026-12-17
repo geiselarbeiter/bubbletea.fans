@@ -343,7 +343,7 @@ const SEARCH = {
 // Einstellungen aus dem Cookie hhh_cfg (setzt das Einstellungsmenü); nur bekannte Werte werden übernommen
 // Adress-Tarnung: Skripte bestimmter Seiten sehen location.hostname/host/origin/href der ECHTEN Seite statt der Proxy-Adresse
 // (Spiele prüfen oft "läuft das auf crazygames.com?"). Einstellung fix: "games" (Standard), "all", "off".
-const FIX_HOSTS = /(^|\.)(crazygames\.com|poki\.com|poki-gdn\.com|gamedistribution\.com|y8\.com|kongregate\.com|armorgames\.com|miniclip\.com|newgrounds\.com|ngfiles\.com|itch\.io|itch\.zone|gamemonetize\.com|coolmathgames\.com|silvergames\.com|kiz10\.com|addictinggames\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|dirtbound\.fr)$/i;
+const FIX_HOSTS = /(^|\.)(crazygames\.com|poki\.com|poki-gdn\.com|gamedistribution\.com|y8\.com|kongregate\.com|armorgames\.com|miniclip\.com|newgrounds\.com|ngfiles\.com|itch\.io|itch\.zone|gamemonetize\.com|coolmathgames\.com|silvergames\.com|kiz10\.com|addictinggames\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|dirtbound\.fr|krunker\.io)$/i;
 // Streaming-Dienste (GeForce NOW) laufen über WebRTC: dort wird es automatisch erlaubt, überall sonst bleibt es aus (Einstellung "WebRTC erlauben" gilt für alle Seiten).
 const RTC_HOSTS = /(^|\.)(geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn)$/i;
 // CrazyGames-SDK v3 funktioniert laut CrazyGames nur auf crazygames.com/localhost (sonst "disabled", jeder Aufruf wirft einen Fehler).
@@ -432,6 +432,36 @@ function cookiebotStub() {
 }
 const COOKIEBOT_STUB = "(" + cookiebotStub.toString() + ")();\n";
 const COOKIEBOT_HOSTS = /^consent\.cookiebot\.(com|eu)$/i;
+// OneTrust/CookiePro-Ersatz (Krunker): otBannerSdk.js stürzt auf der Proxy-Domain ab ("undefined is not an object (evaluating 'r.DomainData')"),
+// weil die Konfiguration (…/consent/…/de.json) 404 liefert; das Spiel startet dann nicht. Die Attrappe meldet "nur notwendige Cookies" und ruft OptanonWrapper auf.
+function onetrustStub() {
+  var noop = function () {};
+  var groups = ",C0001,";
+  var O = window.OneTrust = window.OneTrust || {};
+  var api = {
+    IsAlertBoxClosed: function () { return true; },
+    IsAlertBoxClosedAndValid: function () { return true; },
+    OnConsentChanged: function (f) { if (typeof f === "function") setTimeout(function () { try { f({ detail: ["C0001"] }); } catch (e) {} }, 0); },
+    AllowAll: noop, RejectAll: noop, Close: noop, LoadBanner: noop, ToggleInfoDisplay: noop, changeLanguage: noop,
+    InsertScript: noop, InsertHtml: noop, UpdateConsent: noop, SetAlertBoxClosed: noop, initializeCookiePolicyHtml: noop,
+    GetDomainData: function () { return { ShowAlertNotice: false, IsConsentLoggingEnabled: false, Groups: [] }; },
+    getGeolocationData: function () { return { country: "DE", state: "", stateName: "", continent: "EU" }; },
+    geolocationResponse: { countryCode: "DE", stateCode: "", continentCode: "EU" },
+    Init: noop, dataSubjectId: "", IsAlertBoxClosedCookie: function () { return "true"; },
+  };
+  for (var k in api) O[k] = api[k];
+  window.Optanon = window.Optanon || { OnConsentChanged: api.OnConsentChanged, Close: noop, ToggleInfoDisplay: noop, IsAlertBoxClosed: api.IsAlertBoxClosed };
+  window.OnetrustActiveGroups = groups;
+  window.OptanonActiveGroups = groups;
+  var fire = function () {
+    try { if (typeof window.OptanonWrapper === "function") window.OptanonWrapper(); } catch (e) {}
+    try { window.dispatchEvent(new CustomEvent("OneTrustGroupsUpdated", { detail: ["C0001"] })); } catch (e) {}
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { setTimeout(fire, 0); });
+  else setTimeout(fire, 0);
+}
+const ONETRUST_STUB = "(" + onetrustStub.toString() + ")();\n";
+const ONETRUST_HOSTS = /^(cookie-cdn\.cookiepro\.com|cdn\.cookiepro\.com|cdn\.cookielaw\.org|cookie-cdn\.cookielaw\.org)$/i;
 // AdSense (adsbygoogle.js): auf der Proxy-Domain gibt es ohnehin keine Anzeigen, und wenn der Browser das Skript blockiert,
 // reagieren manche Seiten mit Absturz oder Neuladen. Darum zeigt die Adresse auf eine leere Attrappe unter neutralem Namen.
 const NOADS_PATH = "/__leer.js";
@@ -2236,6 +2266,11 @@ setTimeout(function(){p("(10 s um)")},10000);
     }
     if (cfg.params !== false) stripTracking(target);
     fixOauth(target, req, cookies);
+    // Krunker: der Matchmaker (game-list, ping-list …) bekommt den Hostnamen als ?hostname=… und lehnt die Proxy-Adresse mit "InvalidHostname" ab
+    if (/(^|\.)krunker\.io$/i.test(target.hostname) && target.searchParams.has("hostname")) {
+      const ph2 = String(req.headers.host || "").split(":")[0].toLowerCase();
+      if (target.searchParams.get("hostname").toLowerCase() === ph2) target.searchParams.set("hostname", "krunker.io");
+    }
     if (cfg.sdk !== false && target.hostname === "sdk.crazygames.com" && /crazygames-sdk-v3(\.min)?\.js$/.test(target.pathname)) {
       res.writeHead(200, withCookies({ "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" }));
       return res.end(CG_STUB);
@@ -2246,6 +2281,10 @@ setTimeout(function(){p("(10 s um)")},10000);
     }
     // Sourcepoint (Cookie-Banner) lädt Teile sonst von www.crazygames.com/unified/… (404)
     if (/^www\.crazygames\.com$/i.test(target.hostname) && /^\/unified\/[\d.]+\/[\w.-]+\.js$/.test(target.pathname)) target.hostname = "cdn.privacy-mgmt.com";
+    if (cfg.sdk !== false && ONETRUST_HOSTS.test(target.hostname) && /\/otBannerSdk\.js$/.test(target.pathname)) {
+      res.writeHead(200, withCookies({ "content-type": "application/javascript; charset=utf-8", "cache-control": "no-store" }));
+      return res.end(ONETRUST_STUB);
+    }
     await assertPublicHost(target.hostname);
 
     const dest = req.headers["sec-fetch-dest"];
