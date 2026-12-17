@@ -204,12 +204,29 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
     }
     res.on('close', () => { e.end = Date.now(); e.status = res.headersSent ? res.statusCode : 0; e.state = res.writableFinished ? 'fertig' : 'ABGEBROCHEN'; });
   }
+  // WebSocket-Verbindungen: Antwort des Zielservers, Datenmenge und Dauer (ohne ?-Teil der Adresse)
+  function trackWs(socket, target) {
+    const u = new URL(target);
+    const e = { t: Date.now(), path: 'WS ' + u.host + u.pathname.slice(0, 150), dest: 'websocket', bytes: 0, end: 0, status: 0, state: 'offen' };
+    LOADS.push(e);
+    if (LOADS.length > 800) LOADS.shift();
+    const orig = socket.write;
+    socket.write = function (chunk, ...a) {
+      if (chunk && typeof chunk !== 'function') {
+        if (!e.status) e.status = Number((/^HTTP\/1\.1 (\d{3})/.exec(String(chunk.slice(0, 20))) || [])[1]) || 0;
+        e.bytes += Buffer.byteLength(chunk);
+      }
+      return orig.call(this, chunk, ...a);
+    };
+    socket.on('close', () => { e.end = Date.now(); e.state = e.status === 101 ? 'beendet' : 'ABGEBROCHEN'; });
+  }
   function loadReport(res) {
     const now = Date.now();
     const line = e => [e.state === 'offen' && res ? 'OFFEN' : e.state, e.status || '-', (e.bytes / 1048576).toFixed(2) + ' MB', (((e.end || now) - e.t) / 1000).toFixed(1) + ' s', e.dest, e.path].join(' | ');
-    const bad = LOADS.filter(e => e.state !== 'fertig' || e.status >= 400);
+    const bad = LOADS.filter(e => (e.state !== 'fertig' || e.status >= 400) && e.dest !== 'websocket');
+    const ws = LOADS.filter(e => e.dest === 'websocket');
     const big = LOADS.filter(e => e.bytes > 500000);
-    const text = ['Stand | Status | Größe | Dauer | Art | Adresse', '', '== Offen, abgebrochen oder Fehler ==', ...bad.map(line), '', '== Große Dateien ==', ...big.map(line), '', '== Letzte 150 ==', ...LOADS.slice(-150).map(line)].join('\n');
+    const text = ['Stand | Status | Größe | Dauer | Art | Adresse', '', '== WebSockets ==', ...ws.map(line), '', '== Offen, abgebrochen oder Fehler ==', ...bad.map(line), '', '== Große Dateien ==', ...big.map(line), '', '== Letzte 150 ==', ...LOADS.slice(-150).map(line)].join('\n');
     send(res, 200, text, 'text/plain; charset=utf-8');
   }
 
@@ -249,6 +266,7 @@ CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
         return socket.destroy();
       }
+      if (ctx.admin) trackWs(socket, url.searchParams.get('url'));
       als.run(ctx, () => { core.emit('upgrade', req, socket, head); });
     } catch { try { socket.destroy(); } catch {} }
   }
