@@ -1,0 +1,751 @@
+{
+    "categories": [
+        {
+            "id": "action",
+            "label": "Action"
+        },
+        {
+            "id": "shooter",
+            "label": "Shooter"
+        },
+        {
+            "id": "rennen",
+            "label": "Rennen"
+        },
+        {
+            "id": "puzzle",
+            "label": "Puzzle"
+        },
+        {
+            "id": "strategie",
+            "label": "Strategie"
+        },
+        {
+            "id": "sport",
+            "label": "Sport"
+        },
+        {
+            "id": "multiplayer",
+            "label": "Multiplayer"
+        },
+        {
+            "id": "simada-originals",
+            "label": "Simada Originals"
+        }
+    ],
+    "games": [
+        {
+            "id": "gun-spin",
+            "name": "Gun Spin",
+            "cat": "shooter",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRLdCnKo9ze4aHZnX8YFAPofp6fvYBaPZwhLGAN44tvIcEEeipN7uIU_VPi&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g5/class-533/",
+            "deactivated": false
+        },
+        {
+            "id": "flight-sphere",
+            "name": "Flight Sphere",
+            "cat": "simada-originals",
+            "thumbnail": "https://i.ibb.co/HTqxjJXv/9930327-E-9-B5-A-4-B29-B82-E-70-E855849044.jpg",
+            "desc": "",
+            "embed": "https://simada.click/assets/uploads/fs.html",
+            "deactivated": false
+        },
+        {
+            "id": "eggy-car",
+            "name": "Eggy Car",
+            "cat": "rennen",
+            "thumbnail": "https://i.ytimg.com/vi/U2SgrOeRrrs/maxresdefault.jpg",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g5/class-463/",
+            "deactivated": false
+        },
+        {
+            "id": "tiefenfang",
+            "name": "Tiefenfang",
+            "cat": "simada-originals",
+            "thumbnail": "https://i.ibb.co/mrthkKF3/76-C4-EA97-CDC1-4-BAA-84-FE-8-E3-BAEAE9131.jpg",
+            "desc": "",
+            "embed": "https://simada.click/assets/uploads/tiny_fishing.html",
+            "deactivated": false
+        },
+        {
+            "id": "casino-royal",
+            "name": "Casino Royal",
+            "cat": "simada-originals",
+            "thumbnail": "https://i.ibb.co/XrGKd3Zm/IMG-1089.jpg",
+            "desc": "",
+            "embed": "https://simada.click/assets/uploads/casino.html",
+            "deactivated": false
+        },
+        {
+            "id": "slope",
+            "name": "Slope",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSC5dCOWcarUjLVEOoBZbcSByXpNJMbTgyglPM9QnrKK25KdT6Slu05aT0&s=10",
+            "desc": "In Slope, you control a glowing neon ball speeding down endless slopes packed with obstacles and challenges.",
+            "embed": "https://slopepro.github.io/slope/"
+        },
+        {
+            "id": "run-3",
+            "name": "Run 3",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTfBwJdrDKztqv5NvYZVL7A8DNMbP7CHWSsm0Nnyi765VPd7zRseRxBUyGU&s=10",
+            "desc": "",
+            "embed": "https://cbgamesdev.github.io/chilibowlflash/run3/index.html"
+        },
+        {
+            "id": "simadacraft",
+            "name": "Simadacraft",
+            "cat": "simada-originals",
+            "thumbnail": "https://i.ibb.co/kVLGQBy5/IMG-2308.jpg\" alt=\"IMG-2308",
+            "desc": "",
+            "embed": "https://simada.click/assets/uploads/simadacraft.html",
+            "deactivated": false
+        },
+        {
+            "id": "geometry-dash-online",
+            "name": "Geometry Dash Online",
+            "cat": "action",
+            "thumbnail": "https://play-lh.googleusercontent.com/ixHXzBWPmmKWIBxDMfjbIXK10UQCTDvIYOcs_uLXHCRbdsz2siJFYfb7MqckU8eC3Ks",
+            "desc": "A thrilling rhythm-based platformer with intense levels and addictive gameplay. Dodge obstacles to the beat of amazing music.",
+            "embed": "https://gd-browser.com/gg/geometry-freezenova/"
+        },
+        {
+            "id": "subway-surfers-online",
+            "name": "Subway Surfers Online",
+            "cat": "action",
+            "thumbnail": "https://img.utdstc.com/icon/7c9/a22/7c9a22ccc6e3666c9272394194f3e9aedac5eaddc96b4ffac4e832ff4f29a6b4:200",
+            "desc": "Subway Surfers is an endless runner game where you dodge trains, collect coins, and chase high scores with simple controls and fast arcade gameplay.",
+            "embed": "https://jasongamesdev.github.io/subway-surfers/"
+        },
+        {
+            "id": "drift-boss",
+            "name": "Drift Boss",
+            "cat": "shooter",
+            "thumbnail": "https://play-lh.googleusercontent.com/Zu0LoruCtIG45qs6iffZkWqGTuzEWflNoH8TNRtfMJ2NGgJxQGfw8kqSrxKtXGjPqeqFLNsnubW6EnPUJvOi8g=w240-h480-rw",
+            "desc": "Drift Boss is an online drift car game. Drive your car past an endless road with perfect timing and avoid falling into space. Beware tricky curves and twists!",
+            "embed": "https://cigaedu22.github.io/g5/class-472/"
+        },
+        {
+            "id": "flappy-bird",
+            "name": "Flappy Bird",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSGNTIBK70dMtLuaOn8zDZz43hp_j2jXj4a3PyW_WDWeJT-JobzBPjiljg&s=10",
+            "desc": "The game is a side-scroller where the player controls a bird,  attempting to fly between columns of green pipes without hitting them.",
+            "embed": "https://flappybirdonline.gitlab.io/file/"
+        },
+        {
+            "id": "basket-random",
+            "name": "Basket Random",
+            "cat": "sport",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQC5m6TrqaPxPk-epN2Wq08uZOf3tentmG0wWV66bA8I0kLg1a_pLY6ci0&s=10",
+            "desc": "Basket Random is a chaotic 2-player arcade sports game with unpredictable physics. Bounce and battle for the ball across wild courts.",
+            "embed": "https://basketballrandom.gitlab.io/basket-random/"
+        },
+        {
+            "id": "soccer-random",
+            "name": "Soccer Random",
+            "cat": "sport",
+            "thumbnail": "https://play-lh.googleusercontent.com/XZfa8mGq1h2tdcH6cygo74c64nsxBoswzz1OQq5kUFW3uUZUf1rlqTg9UQgoEZ4qjQ=w526-h296-rw",
+            "desc": "Soccer Random is a two-player pixel-art soccer game with limited controls but unlimited randomness. Players hop and kick on the pitch with just one click.",
+            "embed": "https://soccerrandom.bitbucket.io/file/"
+        },
+        {
+            "id": "getaway-shootout",
+            "name": "Getaway Shootout",
+            "cat": "multiplayer",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTJUUCJ7l_C38zoKSVHS9Opuk-eMKZax6MJFNToBPK6429dQGJaazJ4ONMO&s=10",
+            "desc": "Dash, shoot, and evade in a wild shootout with Getaway Shootout! Experience heart-pounding action and explosive chaos in this innovative escape game!",
+            "embed": "https://htmlxm.github.io/h4/getaway-shootout/"
+        },
+        {
+            "id": "rooftop-snipers",
+            "name": "Rooftop Snipers 2",
+            "cat": "multiplayer",
+            "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=1200,height=1200,fit=cover,f=png/895b299e7e49558ca383b23648314860/rooftop-snipers-2.png",
+            "desc": "Rooftop Snipers is a 2D fighting game that tests your reflexes as you shoot opponents off rooftops.",
+            "embed": "https://rooftopsnipers.bitbucket.io/file/"
+        },
+        {
+            "id": "2048",
+            "name": "2048",
+            "cat": "puzzle",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTKEh7bOGhnN7bRKZHzb9VPtls6JYi9DT1QYrR6mwB8fOjjNc_pC5DbeiCc&s=10",
+            "desc": "Use your arrow keys to move the tiles. When two tiles with the same number touch, they merge into one. Try to beat your high score!",
+            "embed": "https://2048.io/"
+        },
+        {
+            "id": "the-worlds-hardest-game",
+            "name": "The Worlds Hardest Game",
+            "cat": "puzzle",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ0tlkeA1PSdXhYY_vqrNK8vPbLBQAw3XMwp721gVPoKa6TRAofHrI6F0pX&s=10",
+            "desc": "Use the arrow keys to move the red square to the end zone. Collect the yellow coins while avoiding the blue balls to pass the level.",
+            "embed": "https://rycellgames.github.io/raw/games/worldshardestgame/index.html"
+        },
+        {
+            "id": "wacky-flip",
+            "name": "Wacky Flip",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTxQMhCCQtgyD3vqPTcnIdsmqNcsml2U1T32ArFrFyPyrbegkUGBJvjbB00&s=10",
+            "desc": "Wacky Flip is a flipping game where you need to help a character perform multiple backflips and land safely with their feet and standing upright.",
+            "embed": "https://game.azgame.io/wacky-flip/",
+            "deactivated": false
+        },
+        {
+            "id": "escape-road-2",
+            "name": "Escape Road 2",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRTLAWHLSQ-Te7p7jPAWPOkrzJ5NfGD-HHMR8Ux1cftnzUTOaG269icU8o&s=10",
+            "desc": "Escape Road 2 is an action-packed driving game. Your main goal is to escape from the police. This sequel introduces diverse landscapes and new features.",
+            "embed": "https://escape-road2.github.io/escape-road-2/"
+        },
+        {
+            "id": "snow-rider-3d",
+            "name": "Snow Rider 3D",
+            "cat": "sport",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT_U_SVLGiGl7LhUsTPJ9g0ylnlcIHjyO8-KiwF3N-uSxzUCf0li3Lppt8&s=10",
+            "desc": "Snow Rider 3D is an exciting winter sports game where you will control a sled down the snowy slopes. The goal of the game is to go as far as possible, collecting Christmas gifts.",
+            "embed": "https://snow-rider3d.github.io/file/"
+        },
+        {
+            "id": "overtake-x",
+            "name": "Overtake X",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQgqDu7MQnILCY7zdnBvIai_v7fGv5ATbyffU76Op5Ba02YGWkryZyv4ynS&s=10",
+            "desc": "Overtake X is a thrilling driving game. It brings players into a colorful world of racing. The main goal is to navigate through traffic. Players must avoid collisions and earn points.",
+            "embed": "https://game.azgame.io/overtake-x/"
+        },
+        {
+            "id": "moto-x3m",
+            "name": "Moto X3M",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSDIPyyTpUGYaOTHiRolgG9HRcgYJxrdfHMC9IilRXoNHz4ql7oEXlru4s&s=10",
+            "desc": "Moto X3M is an unblocked bike driving game where you try to pass over many obstacles throughout 22 levels with your spectacular bike.",
+            "embed": "https://motox3munblocked.github.io/"
+        },
+        {
+            "id": "bucket-smash",
+            "name": "Bucket Smash",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQH95RzS0nVIRRn3aQ1d3ruuZPepW8x9Oil7V-ZyRI5U-SB9HtGCw686tU&s=10",
+            "desc": "Bucket Smash is an arcade demolition game. You pilot a specialized vehicle to tear through creative brick patterns. Your objective is to guide the rotating blade to slice every part of the wall. Falling pieces are gathered in a bucket and sold for cash.",
+            "embed": "https://gamea.azgame.io/bucket-smash/"
+        },
+        {
+            "id": "poly-track",
+            "name": "Poly Track",
+            "cat": "rennen",
+            "thumbnail": "https://i.ytimg.com/vi/wXsG1d9TzdI/maxresdefault.jpg",
+            "desc": "PolyTrack is a high-speed racing game that features minimalist graphics and challenging gameplay.",
+            "embed": "https://polytrack-online.github.io/file/"
+        },
+        {
+            "id": "stack",
+            "name": "Stack",
+            "cat": "puzzle",
+            "thumbnail": "https://lh3.googleusercontent.com/ycDe6LLbYc4j6XKgAwqp-F9vxzDHltmQUSFkJVb0COnZedww56UgEMQGlK5u1igjC2sqaYcUTtql2T26xr70ONFI=s1280-w1280-h800",
+            "desc": "Your goal is to build the highest tower you can. Tap to place a block. Each block you place correctly earns you one point.",
+            "embed": "https://portfolio2021.michalzalobny.com/stack-tower"
+        },
+        {
+            "id": "offroader-v5",
+            "name": "Offroader V5",
+            "cat": "rennen",
+            "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=314,height=314,fit=cover,f=auto/430ea5cf-29ae-4e7a-a179-0218443d94ee/offroader-v5-logo.png",
+            "desc": "Whether you want to take your bus off-road or cause chaos in the city in your supercar, there's something for everyone in this entertaining simulator!",
+            "embed": "https://cigaedu22.github.io/g72/class-751/"
+        },
+        {
+            "id": "stickman-hook",
+            "name": "Stickman Hook",
+            "cat": "action",
+            "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=314,height=314,fit=cover,f=auto/99e090d154caf30f3625df7e456d5984/stickman-hook-logo.png",
+            "desc": "Stickman Hook is a skill game where you play as a swinging stickman through hundreds of challenging levels.",
+            "embed": "https://cigaedu22.github.io/g5/class-406/"
+        },
+        {
+            "id": "drift-hunters",
+            "name": "Drift Hunters",
+            "cat": "rennen",
+            "thumbnail": "https://play-lh.googleusercontent.com//8uN37O8ncKhkSODaZ_FU7WCNs9hZihjMzzntK8E6J_4BidHUieevzbcNwU3kkL-vaYmY=w526-h296-rw",
+            "desc": "Drift Hunters is a free-to-play car 3D game that lets you experience the art of drifting with an impressive range of tuned-up cars and dynamic tracks.",
+            "embed": "https://cigaedu22.github.io/g5/class-447/"
+        },
+        {
+            "id": "dreadhead-parkour",
+            "name": "Dreadhead Parkour",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSAm9L901gcJZmSd9yo57n7J5emguRGaG6WGIgiKfvV9dP5yHLRR5LQEOU&s=10",
+            "desc": "Dreadhead Parkour is a fast-paced platformer that challenges your reflexes, precision, and timing across intense obstacle-filled levels.",
+            "embed": "https://cigaedu22.github.io/g97/class-412/"
+        },
+        {
+            "id": "ragdoll-hit",
+            "name": "Ragdoll Hit",
+            "cat": "shooter",
+            "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=1200,height=1200,fit=cover,f=png/3c892779be9dabb3589586c83ad3eeed/ragdoll-hit-logo.png",
+            "desc": "Ragdoll Hit is a fun and chaotic physics-based brawler where players control a ragdoll-style stickman warrior.",
+            "embed": "https://cigaedu22.github.io//g50//class-12//"
+        },
+        {
+            "id": "dino-bros",
+            "name": "Dino Bros",
+            "cat": "puzzle",
+            "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=314,height=314,fit=cover,f=auto/e4010015d91786185e3d91d195957a9f/dino-bros-logo.png",
+            "desc": "Dino Bros is a platform game where you navigate two dinosaur brothers, moving in sync, using arrow keys, WASD or mouse to move.",
+            "embed": "https://cigaedu22.github.io/g3/class-321/"
+        },
+        {
+            "id": "real-cars-in-city",
+            "name": "Real Cars In City",
+            "cat": "rennen",
+            "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=314,height=314,fit=cover,f=auto/3b3de7b6dde15c0c7cc84f50a0aed593/real-cars-in-city-logo.png",
+            "desc": "Real Cars in City is a 3D car simulation with superb graphics and various game modes. This game has realistic vehicle driving physics and quality graphics.",
+            "embed": "https://cigaedu22.github.io//g2//class-626//"
+        },
+        {
+            "id": "penalty-d",
+            "name": "Penalty Shooters",
+            "cat": "shooter",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS00O1tJM42U1Mv69l4bdYmX3bBs9qf8JNVGOGS_Z1Jn98u75J0ertU2WA4&s=10",
+            "desc": "Penalty Shooters 2 is an addictive soccer game where you take power penalty kicks.",
+            "embed": "https://cigaedu22.github.io//g2//class-627//"
+        },
+        {
+            "id": "draw-the-hill",
+            "name": "Draw The Hill",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com//images?q=tbn:ANd9GcRXieGRdFS4fvt-htF3mTiL_r30GbkCiP_ZUUb1sNeS2cRdcS_0Y9-80OD-&s=10",
+            "desc": "Click and drag to draw a path for your car. Grab coins to upgrade your car and avoid the pipes along the way! How far can you go?",
+            "embed": "https://classroom8.github.io/draw-the-hill/"
+        },
+        {
+            "id": "real-simulator-monster-truck",
+            "name": "Real Simulator: Monster Truck",
+            "cat": "rennen",
+            "thumbnail": "https://cigaedu22.github.io/g2/class-709/screenshots/1.jpg",
+            "desc": "Real Simulator: Monster Truck is a 3D car driving game that lets you drive monster trucks. There are 10 monster trucks and 4 maps of free driving.",
+            "embed": "https://cigaedu22.github.io/g2/class-709/"
+        },
+        {
+            "id": "drift-king",
+            "name": "Drift King",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSbFysa2xi0Perp7kWR2iJNhXctuW0vwK0rvkkhBLAVUrr1_vEyOBxJkt8&s=10",
+            "desc": "Drift King delivers awesome visuals and great physics with a selection of tracks, tuning, mobile compatibility, and multiplayer features.",
+            "embed": "https://unblockedgamess3.gitlab.io/drift-king/"
+        },
+        {
+            "id": "survival-karts",
+            "name": "Survival Karts",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQKfi2U3fHiMiqb-1N0RL-TinR0kblWuwLwS5L-U6kQMg&s=10",
+            "desc": "Survival Karts offers online multiplayer lobbies with up to 10 players. Each round is quick, intense, and unpredictable.",
+            "embed": "https://unblockedgamess3.gitlab.io/survival-karts/"
+        },
+        {
+            "id": "block-blast",
+            "name": "Block Blast",
+            "cat": "puzzle",
+            "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=1200,height=1200,fit=cover,f=png/291aaf2dcf5c1322558a9c038b3c5251/blocky-blast-puzzle-logo.png",
+            "desc": "Block Blast is a relaxing block puzzle game inspired by classic grid-based puzzles.",
+            "embed": "https://unblockedgamess3.gitlab.io/block-blast/"
+        },
+        {
+            "id": "cannon-clash",
+            "name": "Cannon Clash",
+            "cat": "strategie",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTiqRZvGjU-rfUpIYzcaWO-O3BfQ7CG0XQTQ8G2WIuIHt1y-GqcUCVJfF7S&s=10",
+            "desc": "Cannon Clash is an action-packed island battle where you command a mighty cannon against rival pirates and enemy ships.",
+            "embed": "https://sportedu25.github.io/g66/class-864/"
+        },
+        {
+            "id": "euro-kick-tournament",
+            "name": "Euro Kick Tournament",
+            "cat": "sport",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRftuNxmWJTD51vQVd9rWJO4A7ga-dPP-ou9Ym8wH8WhQ&s",
+            "desc": "Choose your favorite European team and compete in thrilling free-kick challenges. Aim, shoot, and score your way to victory in this fast-paced football game.",
+            "embed": "https://sportedu25.github.io/g66/class-865/"
+        },
+        {
+            "id": "mophead-dash",
+            "name": "Mophead Dash",
+            "cat": "rennen",
+            "thumbnail": "https://i.ytimg.com/vi/ml_aMii7YQE/maxresdefault.jpg",
+            "desc": "Glide, dash, and fly through vibrant worlds filled with fun obstacles and hidden surprises. Quick reflexes and sharp moves will help you race through each level.",
+            "embed": "https://sportedu25.github.io/g66/class-868/"
+        },
+        {
+            "id": "blumgi-paintball",
+            "name": "Blumgi Paintball",
+            "cat": "shooter",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQjhaaemlWzest-jwsOt4zSFGr1nyIWqQx7sKUwg8Mpdw97RbNqgYuweiQ&s=10",
+            "desc": "Compete in colorful 2-player paintball battles and paint more territory than your opponent to gain an advantage in the Blumgi Paintball game.",
+            "embed": "https://storeg223.github.io/g66/class-871/"
+        },
+        {
+            "id": "plactions",
+            "name": "Plactions",
+            "cat": "puzzle",
+            "thumbnail": "https://img.itch.zone/aW1nLzcxNDMxOTEucG5n/original/gckvuP.png",
+            "desc": "Plactions is a puzzle platformer with consumable actions. Jump, dash, toggle lasers, flip gravity, and teleport to navigate your way to the exit.",
+            "embed": "https://cigaedu22.github.io/g2/class-758/"
+        },
+        {
+            "id": "sausage-flip",
+            "name": "Sausage Flip",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRt9iJfHU-ZtXj0NhnXmGMyVKwZIvw0UNe7A-YEbPYZr1q9GAkLLVmSgwhN&s=10",
+            "desc": "Sausage Flip lets you master the art of the flip in this physics-based arcade game! Jump, land perfectly, and avoid obstacles with a cartoon sausage.",
+            "embed": "https://cigaedu22.github.io/g2/class-415/"
+        },
+        {
+            "id": "stacktris",
+            "name": "Stacktris",
+            "cat": "puzzle",
+            "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=1200,height=1200,fit=cover,f=png/ba04eca05c362b04deec44651e86e39a/stacktris-logo.png",
+            "desc": "Stacktris is a game where you can build a tower by stacking tetrominoes. It is a free game which can be played on any device with a web browser.",
+            "embed": "https://cigaedu22.github.io/g2/class-417/"
+        },
+        {
+            "id": "stair-race-3d",
+            "name": "Stair Race 3D",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcThU0Ispb1RvS3HyHbQ0oqzCWXyn4jgYEAAZAqbP1VCU4q0-aTaEhgTtv0&s=10",
+            "desc": "Build your stairs as fast as possible! You have to compete in a big arena for who is best in building stairs against a variety of difficult enemies.",
+            "embed": "https://cigaedu22.github.io/g2/class-619/"
+        },
+        {
+            "id": "flags-quiz",
+            "name": "Flags Quiz",
+            "cat": "puzzle",
+            "thumbnail": "https://play-lh.googleusercontent.com/czmciILx7fVjX-pG9TKL4heHxc_7wwzTvpyrdvBX69JKK3Qp0DFgPM2PXKx5qJfJJPpvBwE5d6Y9bgJMt7dA",
+            "desc": "Challenge yourself with the hardest multiple-choice flags quiz game, including 197 world flags.",
+            "embed": "https://cigaedu22.github.io/g4/class-229/"
+        },
+        {
+            "id": "stickman-climb",
+            "name": "Stickman Climb 2",
+            "cat": "action",
+            "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=314,height=314,fit=cover,f=auto/3c338d4afffa6a269b9642efef13f5ca/stickman-climb-2-logo.png",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g2/class-426/"
+        },
+        {
+            "id": "slope-2",
+            "name": "Slope 2",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRVDcm6lv-RhzYZqKJv_-jQ6FajMBlzdnTyl41wMFmggg&s",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g2/class-437/"
+        },
+        {
+            "id": "shortlife",
+            "name": "Shortlife",
+            "cat": "puzzle",
+            "thumbnail": "https://i.ytimg.com/vi/_PnDDlTj5KI/maxresdefault.jpg",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g2/class-520/"
+        },
+        {
+            "id": "rocket-soccer",
+            "name": "Rocket Soccer",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT4T74CPdFPLbqXeZz05dCxzF_fW2IfkndP_PPGCpjGYQ&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g2/class-527/"
+        },
+        {
+            "id": "slope-tunnel",
+            "name": "Slope Tunnel",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQyTFOT-1lrL3ixb8_nAouE-Z-wECrMQBKgS-nYIg2pzg&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g2/class-541/"
+        },
+        {
+            "id": "poor-bunny",
+            "name": "Poor Bunny",
+            "cat": "multiplayer",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSGASwkMw4juG9TndwlNn7dmCyzmRyEbe2W8IU8A6I0qg&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g2/class-548/"
+        },
+        {
+            "id": "short-ride",
+            "name": "Short Ride",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT_6nPS7t4UttpAEObCatm9yRN_yZQ6vCWv-NbAekSCSQ&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g2/class-579/"
+        },
+        {
+            "id": "stickman-bike",
+            "name": "Stickman Bike",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ3F5yrDHewmGiEDaisCeZadecX6RU514xPMZ7XoRybjQ&s",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g2/class-590/"
+        },
+        {
+            "id": "curve-rush",
+            "name": "Curve Rush",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcThaLjFlB9rpjgfOj7dVfNUkcd23p7dbtzqoHj3mklYc1AHIL0q_AJUKo-x&s=10",
+            "desc": "Curve Rush is an action game where players must guide the character, fly up, slide down, and navigate through endless hills.",
+            "embed": "https://game.azgame.io/curve-rush/"
+        },
+        {
+            "id": "hole-arena",
+            "name": "Hole Arena",
+            "cat": "multiplayer",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTsc3qq3gYZbr0OK5bw6Xd4p33UotW7X2zvGXUCm3xgQw&s",
+            "desc": "Hole Arena is a thrilling arcade game where you control a moving black hole that grows by swallowing objects, buildings, and other holes.",
+            "embed": "https://gamea.azgame.io/hole-arena/"
+        },
+        {
+            "id": "slope-rider-3d",
+            "name": "Slope Rider 3D",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTAR7qSJs8A6gmGV-WBx03VonG2WCeafiKrjRKCsftIZw&s",
+            "desc": "Slope Rider 3D - a fast-paced sledding game where you steer a sled down endless icy slopes and avoid all obstacles. Let's slide as far as you can!",
+            "embed": "https://game.azgame.io/slope-rider/"
+        },
+        {
+            "id": "pool-club",
+            "name": "Pool Club",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQOcjzFm-K1QcyVNyd649rw7jqMnzr2Faz84BUhrhTc6Q&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g2/class-678/",
+            "deactivated": false
+        },
+        {
+            "id": "school-bus",
+            "name": "School Bus",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSH-LFp3pfCIx62KyH8tZAYuB6fZLraddKKtvdD2twA1w&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g2/class-716/",
+            "deactivated": false
+        },
+        {
+            "id": "tetris",
+            "name": "Tetris",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSwlZVR90oZUsLIVz-mqTeVNUixDgA1ZcSJvzMP_naf4Q&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g3/class-306/",
+            "deactivated": false
+        },
+        {
+            "id": "survivors",
+            "name": "Survivors",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQaWKWtB5MGjgapr9npmN1_WL1X3jTgUvbmvomxR2Kwzw&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g3/class-307/",
+            "deactivated": false
+        },
+        {
+            "id": "merge-to-millon",
+            "name": "Merge to Millon",
+            "cat": "strategie",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQCi9hVh9x6fuBTTD9sgIC-K14QDFc6jqKjafiIBMAHbg&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g4/class-234/",
+            "deactivated": false
+        },
+        {
+            "id": "temu-cocee",
+            "name": "Bobbie-Clicker",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSZIERYQplfRJGn-8TzxT9sq0rUKYrWZf4PG9WZ1ZwSHQ&s",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g3/class-330/",
+            "deactivated": false
+        },
+        {
+            "id": "test",
+            "name": "Escape Road 3",
+            "cat": "rennen",
+            "thumbnail": "https://store-images.s-microsoft.com/image/apps.44650.14508553358046994.5f750958-8247-4d67-bad3-91e675b96a47.c5a60734-5ea0-4252-9442-11028e8c2463",
+            "desc": "",
+            "embed": "https://gamea.azgame.io/escape-road-3/",
+            "deactivated": false
+        },
+        {
+            "id": "moto-x3m-spooky-land",
+            "name": "Moto X3M Spooky Land",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQGX0wk9AT6uH5_2GS_pyj7NGU3cA_DphoE5bkNjNTWShXWi-sTT7mIbcMZ&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g5/class-461/",
+            "deactivated": false
+        },
+        {
+            "id": "curve-ball-3d",
+            "name": "Curve Ball 3D",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRX-8EsVd_70ExwK8GL2GxY5xZXVwrfdsW0GguAS4f2Izk_mrrv1E_Wam8&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g5/class-497/",
+            "deactivated": false
+        },
+        {
+            "id": "basketball-stars",
+            "name": "Basketball Stars",
+            "cat": "sport",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRP59afX1fl5QiYwIeFiCXZy5-qiA4y0Y0rSNK6bTVcHvxMh4etiX96o0Rw&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g5/class-449/",
+            "deactivated": false
+        },
+        {
+            "id": "stick-fortress",
+            "name": "Stick Fortress",
+            "cat": "strategie",
+            "thumbnail": "https://i.ibb.co/5g1s1C4R/IMG-1261.jpg",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g4/class-173/",
+            "deactivated": false
+        },
+        {
+            "id": "arrow-pathway",
+            "name": "Arrow Pathway",
+            "cat": "puzzle",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSscvPEkZTyP2v9UFTuFs0g127tG-T29KNaZMCwdk6dDhC_Mcxy53K7yehM&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g4/class-176/",
+            "deactivated": false
+        },
+        {
+            "id": "ledge-throw",
+            "name": "Ledge Throw",
+            "cat": "puzzle",
+            "thumbnail": "https://i.ytimg.com/vi/ole2vl4t_PY/sddefault.jpg",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g4/class-177/",
+            "deactivated": false
+        },
+        {
+            "id": "circloo-2",
+            "name": "circloO 2",
+            "cat": "puzzle",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRv667C5aDfApGmohCmW4NUhiLhQJQKImxGY0zaqoymNA&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g8/class-133/",
+            "deactivated": false
+        },
+        {
+            "id": "stickman-run",
+            "name": "Stickman Run",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRo-5nOQiDyxbQXJop2L076WTuQyCYcQcpbJqPgdB4TEQ&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g7/class-74/",
+            "deactivated": false
+        },
+        {
+            "id": "lines-to-fill",
+            "name": "Lines to FIll",
+            "cat": "puzzle",
+            "thumbnail": "https://img.poki-cdn.com/cdn-cgi/image/q=78,scq=50,width=1200,height=1200,fit=cover,f=png/fc2b879713950ed32f54607f060c7b04/lines-to-fill-logo.png",
+            "desc": "",
+            "embed": "https://storeg223.github.io/g4/class-186/",
+            "deactivated": false
+        },
+        {
+            "id": "unicycle-legend",
+            "name": "Unicycle Legend",
+            "cat": "rennen",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQD3GhYrnPvenxINgYW5xur0CQbUOBS1G3yoJoSdN7-OQ_oQwnXQ599z2OS&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g8/class-129/",
+            "deactivated": false
+        },
+        {
+            "id": "into-the-pit",
+            "name": "Into The Pit",
+            "cat": "action",
+            "thumbnail": "https://i.ibb.co/DgmCZYTZ/IMG-1296.jpg",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g8/class-139/",
+            "deactivated": false
+        },
+        {
+            "id": "simada-phone",
+            "name": "Simada Phone",
+            "cat": "simada-originals",
+            "thumbnail": "https://i.ibb.co/VcvmQ0Sf/249521-B4-43-D0-4461-B862-152-F9-B8102-FF.jpg",
+            "desc": "",
+            "embed": "https://simada.click/assets/uploads/simadaphone.html",
+            "deactivated": false
+        },
+        {
+            "id": "bumpy-jumpy",
+            "name": "Bumpy Jumpy",
+            "cat": "puzzle",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT88GTmZHJzcY179tgxzWnsseHkUAv0Z8kDZHPBe1yR4uQYZU3z04nHyNA&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g7/class-72/",
+            "deactivated": false
+        },
+        {
+            "id": "simada-schach",
+            "name": "Schach",
+            "cat": "simada-originals",
+            "thumbnail": "https://i.ibb.co/rGN6bVr8/Schach.png",
+            "desc": "",
+            "embed": "https://simada.click/assets/uploads/simadaschach.html",
+            "deactivated": false
+        },
+        {
+            "id": "minecraft-1-8",
+            "name": "Minecraft 1.8",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRNBmno105D2brX1Kt80xmWwdv0yRyKOvVfXA8VDyMiPA&s",
+            "desc": "Eaglercraft 1.8 Astra Client",
+            "embed": "https://geiselarbeiter.github.io/eaglercraft-web/eagler-files/1.8/AstraClient/index.html",
+            "deactivated": false
+        },
+        {
+            "id": "brawl-stars",
+            "name": "Brawl Stars",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSjiGgaD5ij5cDE4b7vKMfgXq_GE0WMVsUsA3KzHr-MY-RfUVGXHTCJjTg&s=10",
+            "desc": "larper brawlstars",
+            "embed": "https://geiselarbeiter.github.io/larp-portal/games/brawl-stars/?login.live.com",
+            "deactivated": false
+        },
+        {
+            "id": "dame",
+            "name": "Dame",
+            "cat": "simada-originals",
+            "thumbnail": "https://i.ibb.co/LXqpg6Qp/IMG-1410.jpg",
+            "desc": "",
+            "embed": "https://simada.click/assets/uploads/dame.html",
+            "deactivated": false
+        },
+        {
+            "id": "timeguessr",
+            "name": "TimeGuessr",
+            "cat": "puzzle",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRhbrZeNyRHoKxhX39zRITV7f8aXdCgIgM0uxOdWj7Oq-paGE6I4CBhNfLF&s=10",
+            "desc": "",
+            "embed": "https://timeguessr.com/de",
+            "deactivated": true
+        },
+        {
+            "id": "cluster-rush",
+            "name": "Cluster Rush",
+            "cat": "action",
+            "thumbnail": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRtKkEjdKeYjUU4lctW3iZ3svvRJK9040Lmsf0AOzyS0uxIHr5DxryHRYt6&s=10",
+            "desc": "",
+            "embed": "https://cigaedu22.github.io/g26/class-526/",
+            "deactivated": false
+        }
+    ]
+}
