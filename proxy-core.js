@@ -761,6 +761,12 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
   var PROXIED = /^\/p\/https?\/[^\/?#]+/;
   var RAWFETCH = window.fetch ? window.fetch.bind(window) : null; // unverändertes fetch (für /__cookie)
   window.__hhhOrigin = REAL.origin;
+  // CrazyGames-Spiele auf Touch-Geräten (iPad, Handy) in einfacher Auflösung zeichnen: spart Grafikspeicher beim Start
+  try {
+    if (/\.game-files\.crazygames\.com$/i.test(REAL.hostname) && navigator.maxTouchPoints > 1) {
+      Object.defineProperty(window, "devicePixelRatio", { configurable: true, get: function () { return 1; } });
+    }
+  } catch (e) {}
   window.__hhhURL = B;
   // Argument eines import(...) mit berechneter Adresse (siehe rewriteDynamicImports): absolute und /-Adressen → Proxy-Adresse, sonst unverändert
   window.__hhhS = function (b, s) {
