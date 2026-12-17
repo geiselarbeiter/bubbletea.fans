@@ -85,7 +85,7 @@ const ACCEPT_LANG = "en-US,en;q=0.9";
 // PokerPatio (Registrierung): der Server antwortet auf POST /signup mit seiner 404-Seite, wenn die Anfrage nicht wie die eines echten Browsers aussieht
 // TikTok (Anmeldung/Registrierung): sein Risiko-SDK (webmssdk) liest Gerätemerkmale wie Plattform, Grafik und Bildschirm aus und vergleicht sie mit der Kennung; eine vorgetäuschte Kennung passt nicht zum echten Gerät, daher "Maximale Anzahl an Versuchen erreicht"
 const REAL_UA_HOSTS = /(^|\.)(crazygames\.com|roblox\.com|rbxcdn\.com|robloxlabs\.com|arkoselabs\.com|funcaptcha\.com|geforcenow\.com|nvidia\.com|nvidiagrid\.net|nvidia\.cn|geo-fs\.com|temu\.com|kwcdn\.com|pokerpatio\.com|tiktok\.com|tiktokcdn\.com|tiktokcdn-eu\.com|tiktokcdn-us\.com|tiktokv\.com|tiktokv\.eu|byteoversea\.com|ibytedtos\.com|ttwstatic\.com|muscdn\.com|pinterest\.[a-z.]+|pinimg\.com)$/i;
-const uaFor = (host, req) => (REAL_UA_HOSTS.test(host) && req && req.headers["user-agent"]) || UA;
+const uaFor = (host, req) => (req && req.headers["user-agent"]) || UA; // echte Kennung des Geräts (iPad bleibt iPad)
 
 // Header, die NICHT zur Zielseite weitergereicht werden (Privatsphäre bzw. vom Proxy selbst gesetzt).
 // Alles andere (z. B. x-csrf-token, x-requested-with, authorization) geht durch.
@@ -292,12 +292,16 @@ async function upFetch(target, opts) {
   return fetch(target, opts);
 }
 
+const HOST_OK = new Map(); // bereits geprüfte Server, 2 Minuten lang
 async function assertPublicHost(hostname) {
   if (ALLOW_PRIVATE) return;
+  if (Date.now() - (HOST_OK.get(hostname) || 0) < 120000) return;
   const addrs = await dns.lookup(hostname, { all: true });
   if (!addrs.length || addrs.some((a) => isPrivateIp(a.address))) {
     throw new Error("Zugriff auf interne Adressen ist nicht erlaubt.");
   }
+  HOST_OK.set(hostname, Date.now());
+  if (HOST_OK.size > 2000) HOST_OK.delete(HOST_OK.keys().next().value);
 }
 
 const sha = (s) => crypto.createHash("sha256").update(s).digest();
@@ -1443,22 +1447,6 @@ function shimMain(B, SPOOF, NAME, WEBRTC, CK0, UA0, LANG) {
     ms.forEach(function (m) { m.addedNodes.forEach(fix); });
   }).observe(document.documentElement, { childList: true, subtree: true });
 
-  // --- Diagnose gegen Einfrieren: alle 2 s (90 s lang) melden, was in diesem Frame passiert; sichtbar unter /__laden ---
-  try {
-    var msgs = 0, nodes = 0, sample = "", last = Date.now(), ticks = 0;
-    window.addEventListener("message", function (e) {
-      msgs++;
-      if (msgs === 50) { try { var d = e.data; sample = typeof d === "string" ? d.slice(0, 80) : d && typeof d === "object" ? Object.keys(d).slice(0, 8).join(",") + " " + String(d.type || d.msgType || d.event || "").slice(0, 40) : typeof d; } catch (x) {} }
-    }, true);
-    new MutationObserver(function (ms) { ms.forEach(function (m) { nodes += m.addedNodes.length; }); }).observe(document.documentElement, { childList: true, subtree: true });
-    var puls = setInterval(function () {
-      var now = Date.now(), lag = now - last - 2000; last = now;
-      var text = (REAL.host + location.pathname.replace(PROXIED, "")).slice(0, 90) + " · Sek " + (++ticks * 2) + " · Nachrichten " + msgs + " · neue Elemente " + nodes + " · Verzögerung " + Math.max(0, lag) + " ms" + (sample ? " · Beispiel: " + sample : "");
-      msgs = 0; nodes = 0; sample = "";
-      if (RAWFETCH) RAWFETCH("/__laden", { method: "POST", body: text, keepalive: true, credentials: "same-origin", headers: { "content-type": "text/plain" } }).catch(function () {});
-      if (ticks >= 45) clearInterval(puls);
-    }, 2000);
-  } catch (e) {}
 }
 const SHIM_SRC = shimMain.toString();
 
@@ -1767,7 +1755,7 @@ function rewriteHtml(html, base, topLevel, ck, o) {
   const j = JSON.stringify(base).replace(/</g, "\\u003c");
   const ckJ = JSON.stringify(ck || "").replace(/</g, "\\u003c");
   let inject = (SPOOF && !NO_JS && topLevel ? `<script>try{var u=new URL(${j});history.replaceState(history.state,"",u.pathname+u.search+location.hash);}catch(e){}</script>` : "") + `<title data-hhh>${NAME}</title><link rel="icon" type="image/png" data-hhh href="${FAVICON}"><link rel="shortcut icon" type="image/png" data-hhh href="${FAVICON}">`;
-  if (!NO_JS) inject += `<script>(${SHIM_SRC})(${j},${SPOOF},${JSON.stringify(NAME)},${ALLOW_WEBRTC},${ckJ},${JSON.stringify(REAL_UA_HOSTS.test(new URL(base).hostname) ? "" : UA)},${JSON.stringify(o.lang || "en-US")});</script>`;
+  if (!NO_JS) inject += `<script>(${SHIM_SRC})(${j},${SPOOF},${JSON.stringify(NAME)},${ALLOW_WEBRTC},${ckJ},"",${JSON.stringify(o.lang || "en-US")});</script>`;
   if (topLevel && !NO_JS) inject += `<script>(${BAR_SRC})(${j},${JSON.stringify(o.bar || {}).replace(/</g, "\\u003c")});</script>`;
 
   if (topLevel && o.zoom && o.zoom !== 100) inject += `<style data-hhh>body{zoom:${o.zoom / 100}}</style>`;
@@ -2402,8 +2390,6 @@ setTimeout(function(){p("(10 s um)")},10000);
       if (isHtml) {
         const topLevel = !["iframe", "frame", "embed", "object"].includes(dest);
         const text = decodeBuf(buf, type);
-        // Fehlersuche: Original der letzten Spielseite merken (nur Arbeitsspeicher), sichtbar unter /__quelle
-        if (/\.game-files\.crazygames\.com$/i.test(target.hostname)) globalThis.__quelle = target.host + target.pathname + "\n\n" + text;
         payload = Buffer.from(rewriteHtml(text, target.href, topLevel, cookieHeader(sess, target, true), cfg));
         out["content-type"] = "text/html; charset=utf-8";
         out["cache-control"] = "no-store";
