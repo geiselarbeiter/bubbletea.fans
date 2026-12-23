@@ -6,6 +6,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const theme = require('./theme.js');
+const games = require('./games.js');
 const { esc } = theme;
 
 const PORT = Number(process.env.PORT || 3000);
@@ -268,6 +269,14 @@ async function siteApp(req, res, url) {
     catch { return send(res, 500, message(req, 'Fehler', 'index.html fehlt')); }
     res.setHeader('Cache-Control', 'no-store');
     return send(res, 200, proxy.decorateIndex(html, req));
+  }
+  if (p === '/games' || p.startsWith('/games/')) {
+    res.setHeader('Cache-Control', 'no-store');
+    // Ist der Gast-Zugang aus, lädt der Proxy für Gäste nichts – dann direkt zur Anmeldung
+    if (!sess && !proxy.rules.guestsOn()) return redirect(res, '/login');
+    if (p === '/games') return send(res, 200, games.overview(req));
+    const game = games.get(p.slice(7));
+    return game ? send(res, 200, games.play(req, game)) : send(res, 404, notFound(req));
   }
   if (p === '/api/me') {
     res.setHeader('Cache-Control', 'no-store');

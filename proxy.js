@@ -3,6 +3,7 @@
 const http = require('node:http');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const theme = require('./theme.js');
+const games = require('./games.js');
 const { esc } = theme;
 
 module.exports = function init(D) {
@@ -456,8 +457,10 @@ ${suggestionList('Keine passende Vorschlagsseite. Enter öffnet deine Eingabe.')
       html = html.replace(/<!--SEARCH-->([\s\S]*?)<!--\/SEARCH-->/, (_, form) => memberSearch(form));
     }
     const banner = content.bannerHtml(ctx.loggedIn);
+    const gameRow = ctx.loggedIn || GUEST ? games.sectionHtml() : '';
+    html = html.replace('<!--GAMES-->', () => gameRow);
     return html.replace('<!--BANNER-->', () => (banner ? `<div class="banners">${banner}</div>` : '')).replace('<!--HISTORY-->', () => hist);
   }
 
-  return { wants: (req, url) => !OWN.has(url.pathname), handle, upgrade, tune, rules, adminPost, decorateIndex, requestSite };
+  return { wants: (req, url) => !OWN.has(url.pathname) && !games.owns(req, url), handle, upgrade, tune, rules, adminPost, decorateIndex, requestSite };
 };
